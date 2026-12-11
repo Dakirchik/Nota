@@ -1,0 +1,10 @@
+/dist/
+.vs/
+.vscode/
+bin/
+obj/
+*.exe
+*.pdb
+*.user
+Thumbs.db
+Desktop.ini
