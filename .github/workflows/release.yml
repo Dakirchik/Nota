@@ -1,0 +1,29 @@
+name: Publish release
+on:
+  push:
+    tags: ['v1.3.0']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and verify
+        shell: pwsh
+        run: |
+          ./build.ps1 -OutFile ./Nota.exe
+          if ((Get-Item ./Nota.exe).VersionInfo.FileVersion -ne '1.3.0.0') { throw "Incorrect file version" }
+          Compress-Archive -Path Nota.exe,LICENSE,NOTICE.txt -DestinationPath Nota-1.3.0-windows.zip
+          Get-FileHash Nota-1.3.0-windows.zip,Nota.exe -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } | Set-Content SHA256SUMS.txt -Encoding utf8
+      - name: Publish tagged files
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v1.3.0" --verify-tag --title "Нота 1.3.0 — светлая и тёмная темы" --notes-file RELEASE.md Nota-1.3.0-windows.zip Nota.exe SHA256SUMS.txt

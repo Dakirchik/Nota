@@ -26,7 +26,29 @@ namespace Nota
         private readonly Thumb resizeCorner;
         private readonly Popup volumePopup;
         private readonly DispatcherTimer volumeCloseTimer, positionSaveTimer;
-        private readonly Brush accent, muted, placeholder, demoCover;
+        private readonly Brush placeholder, demoCover;
+        private Brush accent, muted;
+
+        internal void ApplyTheme(bool light)
+        {
+            var palette = Window.Resources;
+            palette["Action"] = Paint("#FFB020");
+            palette["SurfaceBrush"] = Paint(light ? "#FFFFFF" : "#191621");
+            palette["Ink"] = palette["Icon"] = Paint(light ? "#120B1F" : "#F8F5FF");
+            palette["Muted"] = muted = Paint(light ? "#60586F" : "#B9B3C9");
+            palette["Accent"] = accent = Paint(light ? "#6335AD" : "#C4A6FF");
+            palette["Dim"] = palette["Edge"] = Paint(light ? "#776C88" : "#888095");
+            palette["Outline"] = Paint(light ? "#DFDAE9" : "#353040");
+            palette["Raised"] = Paint(light ? "#F2EFF8" : "#23202E");
+            palette["Tint"] = Paint(light ? "#EEE6FF" : "#332747");
+        }
+
+        private static Brush Paint(string hex)
+        {
+            var brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
+            brush.Freeze();
+            return brush;
+        }
         private static readonly Geometry PlayShape = Geometry.Parse("M 5,2.5 L 15,9 L 5,15.5 Z");
         private static readonly Geometry PauseShape = Geometry.Parse("M 4,3 H 7.4 V 15 H 4 Z M 10.6,3 H 14 V 15 H 10.6 Z");
         private static readonly Geometry VolumeShape = Geometry.Parse("M 2,7 H 5 L 8.5,4 V 14 L 5,11 H 2 Z M 11,7 Q 13,9 11,11 M 13,5 Q 17,9 13,13");
@@ -91,8 +113,7 @@ namespace Nota
             pin = Find<Button>("Pin");
             seek = Find<Slider>("Seek");
             volume = Find<Slider>("Volume");
-            accent = (Brush)Window.Resources["Accent"];
-            muted = (Brush)Window.Resources["Muted"];
+            ApplyTheme(settings.LightTheme);
             placeholder = Art(false);
             demoCover = Art(true);
 
@@ -260,7 +281,7 @@ namespace Nota
             settings.Expanded = expanded;
             compactLayout.Visibility = expanded ? Visibility.Collapsed : Visibility.Visible;
             expandedLayout.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
-            frame.CornerRadius = new CornerRadius(expanded ? 21 : 15);
+            frame.CornerRadius = new CornerRadius(expanded ? 24 : 16);
         }
 
         private void ApplySize(Size requested)
@@ -477,7 +498,7 @@ namespace Nota
             using (var canvas = drawing.Open())
             {
                 var square = new Rect(0, 0, 80, 80);
-                var haze = new LinearGradientBrush(Color.FromRgb(51, 63, 83), Color.FromRgb(17, 26, 34), 62);
+                var haze = new LinearGradientBrush(Color.FromRgb(62, 39, 93), Color.FromRgb(18, 11, 31), 62);
                 canvas.DrawRectangle(haze, null, square);
                 if (demo)
                 {
@@ -491,10 +512,10 @@ namespace Nota
                 }
                 else
                 {
-                    var ring = new Pen(new SolidColorBrush(Color.FromRgb(129, 158, 151)), 1.2);
+                    var ring = new Pen(new SolidColorBrush(Color.FromRgb(196, 166, 255)), 1.2);
                     canvas.DrawEllipse(null, ring, new Point(40, 40), 23, 23);
                     canvas.DrawEllipse(null, ring, new Point(40, 40), 16, 16);
-                    canvas.DrawEllipse(Brushes.PaleGreen, null, new Point(40, 40), 4, 4);
+                    canvas.DrawEllipse(Brushes.Orange, null, new Point(40, 40), 4, 4);
                 }
             }
             var brush = new DrawingBrush(drawing) { Stretch = Stretch.UniformToFill };

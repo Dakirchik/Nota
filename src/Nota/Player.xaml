@@ -3,37 +3,34 @@
         Width="256" Height="66" ResizeMode="NoResize" WindowStyle="None"
         WindowStartupLocation="Manual" AllowsTransparency="True" Background="Transparent"
         ShowInTaskbar="False" ShowActivated="False" Topmost="True"
-        FontFamily="Segoe UI" Foreground="#F6FAF8" TextOptions.TextFormattingMode="Display"
+        FontFamily="Inter, Segoe UI" Foreground="{DynamicResource Ink}" TextOptions.TextFormattingMode="Display"
         Title="Нота — мини-плеер">
   <Window.Resources>
-    <SolidColorBrush x:Key="Accent" Color="#CBF69A"/>
-    <SolidColorBrush x:Key="Muted" Color="#A2B0AC"/>
-    <SolidColorBrush x:Key="Icon" Color="#D6E1DD"/>
-    <SolidColorBrush x:Key="Dim" Color="#52605D"/>
     <Style x:Key="IconButton" TargetType="Button">
       <Setter Property="Width" Value="32"/>
       <Setter Property="Height" Value="32"/>
-      <Setter Property="Foreground" Value="{StaticResource Icon}"/>
+      <Setter Property="Foreground" Value="{DynamicResource Icon}"/>
       <Setter Property="Background" Value="Transparent"/>
       <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="Button">
-            <Border x:Name="Surface" Background="{TemplateBinding Background}" CornerRadius="9" BorderThickness="1" BorderBrush="Transparent">
+            <Border x:Name="Surface" Background="{TemplateBinding Background}" CornerRadius="10" BorderThickness="1" BorderBrush="Transparent">
               <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
             </Border>
             <ControlTemplate.Triggers>
               <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="Surface" Property="Background" Value="#2C3936"/>
+                <Setter TargetName="Surface" Property="Background" Value="{DynamicResource Raised}"/>
               </Trigger>
               <Trigger Property="IsPressed" Value="True">
-                <Setter TargetName="Surface" Property="Background" Value="#384843"/>
+                <Setter TargetName="Surface" Property="Background" Value="{DynamicResource Tint}"/>
               </Trigger>
               <Trigger Property="IsKeyboardFocused" Value="True">
-                <Setter TargetName="Surface" Property="BorderBrush" Value="#CBF69A"/>
+                <Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                <Setter TargetName="Surface" Property="BorderThickness" Value="2"/>
               </Trigger>
               <Trigger Property="IsEnabled" Value="False">
-                <Setter Property="Foreground" Value="{StaticResource Dim}"/>
+                <Setter Property="Foreground" Value="{DynamicResource Dim}"/>
                 <Setter Property="Cursor" Value="Arrow"/>
               </Trigger>
             </ControlTemplate.Triggers>
@@ -44,26 +41,26 @@
     <Style x:Key="PlayButton" TargetType="Button" BasedOn="{StaticResource IconButton}">
       <Setter Property="Width" Value="44"/>
       <Setter Property="Height" Value="44"/>
-      <Setter Property="Foreground" Value="#152011"/>
+      <Setter Property="Foreground" Value="#120B1F"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="Button">
-            <Border x:Name="Surface" CornerRadius="22" Background="{StaticResource Accent}" BorderBrush="Transparent" BorderThickness="2">
+            <Border x:Name="Surface" CornerRadius="22" Background="{DynamicResource Action}" BorderBrush="#120B1F" BorderThickness="2">
               <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
             </Border>
             <ControlTemplate.Triggers>
               <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="Surface" Property="Background" Value="#DFFFBF"/>
+                <Setter TargetName="Surface" Property="BorderThickness" Value="3"/>
               </Trigger>
               <Trigger Property="IsPressed" Value="True">
-                <Setter TargetName="Surface" Property="Background" Value="#AEDD7E"/>
+                <Setter TargetName="Surface" Property="BorderThickness" Value="4"/>
               </Trigger>
               <Trigger Property="IsKeyboardFocused" Value="True">
-                <Setter TargetName="Surface" Property="BorderBrush" Value="#F6FAF8"/>
+                <Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource Accent}"/>
               </Trigger>
               <Trigger Property="IsEnabled" Value="False">
-                <Setter TargetName="Surface" Property="Background" Value="#344440"/>
-                <Setter Property="Foreground" Value="#778A84"/>
+                <Setter TargetName="Surface" Property="Background" Value="{DynamicResource Raised}"/>
+                <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
               </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
@@ -83,10 +80,10 @@
         <Setter.Value>
           <ControlTemplate TargetType="Slider">
             <Grid x:Name="Surface" Background="Transparent" SnapsToDevicePixels="True">
-              <Border Height="3" Background="#394842" VerticalAlignment="Center" CornerRadius="1.5"/>
+              <Border Height="3" Background="{DynamicResource Edge}" VerticalAlignment="Center" CornerRadius="1.5"/>
               <Track x:Name="PART_Track">
                 <Track.DecreaseRepeatButton>
-                  <RepeatButton Command="Slider.DecreaseLarge" Background="{StaticResource Accent}" Template="{StaticResource TrackFill}" Focusable="False"/>
+                  <RepeatButton Command="Slider.DecreaseLarge" Background="{DynamicResource Accent}" Template="{StaticResource TrackFill}" Focusable="False"/>
                 </Track.DecreaseRepeatButton>
                 <Track.IncreaseRepeatButton>
                   <RepeatButton Command="Slider.IncreaseLarge" Background="Transparent" Template="{StaticResource TrackFill}" Focusable="False"/>
@@ -96,7 +93,7 @@
                     <Thumb.Template>
                       <ControlTemplate TargetType="Thumb">
                         <Grid Background="Transparent">
-                          <Ellipse Width="10" Height="10" Fill="{StaticResource Accent}"/>
+                          <Ellipse Width="10" Height="10" Fill="{DynamicResource Accent}"/>
                         </Grid>
                       </ControlTemplate>
                     </Thumb.Template>
@@ -104,7 +101,7 @@
                 </Track.Thumb>
               </Track>
               <Border x:Name="FocusRing" Margin="-3,0" CornerRadius="5" IsHitTestVisible="False"
-                      BorderBrush="{StaticResource Accent}" BorderThickness="1" Visibility="Collapsed"/>
+                      BorderBrush="{DynamicResource Accent}" BorderThickness="1" Visibility="Collapsed"/>
             </Grid>
             <ControlTemplate.Triggers>
               <Trigger Property="IsKeyboardFocused" Value="True">
@@ -120,17 +117,11 @@
       </Setter>
     </Style>
   </Window.Resources>
-  <Border x:Name="Frame" Margin="8" CornerRadius="15" BorderThickness="1" BorderBrush="#394942" UseLayoutRounding="True">
+  <Border x:Name="Frame" Background="{DynamicResource SurfaceBrush}" Margin="8" CornerRadius="16" BorderThickness="1" BorderBrush="{DynamicResource Outline}" UseLayoutRounding="True">
     <Border.Effect>
       <DropShadowEffect BlurRadius="17" ShadowDepth="2" Opacity=".55" Color="#000000"/>
     </Border.Effect>
-    <Border.Background>
-      <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-        <GradientStop Color="#1C2928" Offset="0"/>
-        <GradientStop Color="#141B1D" Offset=".69"/>
-        <GradientStop Color="#151C1E" Offset="1"/>
-      </LinearGradientBrush>
-    </Border.Background>
+
     <Grid>
       <Grid x:Name="CompactLayout" Margin="11,3,9,2">
         <Grid.RowDefinitions>
@@ -147,11 +138,11 @@
           <ColumnDefinition Width="23"/>
         </Grid.ColumnDefinitions>
         <Border x:Name="CompactCover" Width="30" Height="30" VerticalAlignment="Center"
-                CornerRadius="7" BorderThickness="1" BorderBrush="#36E7FFF2"/>
+                CornerRadius="7" BorderThickness="1" BorderBrush="{DynamicResource Outline}"/>
         <StackPanel Grid.Column="1" Margin="7,0,3,0" VerticalAlignment="Center">
           <TextBlock x:Name="CompactTitle" FontSize="11.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
           <TextBlock x:Name="CompactDetail" FontSize="10" Margin="0,1,0,0"
-                     Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis"/>
+                     Foreground="{DynamicResource Muted}" TextTrimming="CharacterEllipsis"/>
         </StackPanel>
         <Button x:Name="CompactPrevious" Grid.Column="2" Style="{StaticResource IconButton}" Width="19" Height="28"
                 ToolTip="Предыдущий трек" AutomationProperties.Name="Предыдущий трек">
@@ -183,8 +174,8 @@
                 Style="{StaticResource MediaSlider}" IsMoveToPointEnabled="False" AutomationProperties.Name="Позиция трека"/>
         <Popup x:Name="VolumePopup" Placement="Top" PlacementTarget="{Binding ElementName=CompactVolumeAnchor}"
                HorizontalOffset="-55" VerticalOffset="1" AllowsTransparency="True" StaysOpen="True">
-          <Border x:Name="VolumePopupSurface" Padding="10,6" CornerRadius="11"
-                  Background="#1B2827" BorderBrush="#394942" BorderThickness="1">
+          <Border x:Name="VolumePopupSurface" Padding="10,6" CornerRadius="10"
+                  Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource Outline}" BorderThickness="1">
             <Grid>
               <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="82"/>
@@ -192,7 +183,7 @@
               </Grid.ColumnDefinitions>
               <Slider x:Name="CompactVolume" Maximum="1" SmallChange=".05" LargeChange=".1"
                       Style="{StaticResource MediaSlider}" VerticalAlignment="Center" AutomationProperties.Name="Громкость приложения"/>
-              <TextBlock x:Name="VolumePercent" Grid.Column="1" Foreground="{StaticResource Muted}" FontSize="10.5"
+              <TextBlock x:Name="VolumePercent" Grid.Column="1" Foreground="{DynamicResource Muted}" FontSize="10.5"
                          HorizontalAlignment="Right" VerticalAlignment="Center" Text="—"/>
             </Grid>
           </Border>
@@ -207,12 +198,12 @@
         </Grid.RowDefinitions>
         <Grid>
           <StackPanel Orientation="Horizontal" VerticalAlignment="Top" Margin="2,6,0,0">
-            <Border Width="19" Height="19" Background="#34453B" CornerRadius="6">
-              <Path Fill="{StaticResource Accent}" Width="10" Height="11" Stretch="Uniform"
+            <Border Width="19" Height="19" Background="{DynamicResource Tint}" CornerRadius="6">
+              <Path Fill="{DynamicResource Accent}" Width="10" Height="11" Stretch="Uniform"
                     Data="M 4,0 H 6 V 9.5 C 6,11.1 4.5,12 2.8,12 C 1.2,12 0,11.1 0,9.9 C 0,8.5 1.5,7.6 3.2,7.6 H 4 Z M 5,0 L 10,1.4 V 3.5 L 5,2.1 Z"/>
             </Border>
             <TextBlock x:Name="Source" Text="Яндекс Музыка" Margin="8,0,0,0"
-                       VerticalAlignment="Center" FontSize="12" FontWeight="SemiBold" Foreground="#CFDCD6"/>
+                       VerticalAlignment="Center" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Ink}"/>
           </StackPanel>
           <StackPanel HorizontalAlignment="Right" VerticalAlignment="Top" Orientation="Horizontal">
             <Button x:Name="Collapse" Style="{StaticResource IconButton}" Width="29" Height="29"
@@ -245,17 +236,17 @@
             <ColumnDefinition Width="76"/>
             <ColumnDefinition Width="*"/>
           </Grid.ColumnDefinitions>
-          <Border x:Name="Cover" CornerRadius="12" BorderThickness="1" BorderBrush="#36E7FFF2"/>
+          <Border x:Name="Cover" CornerRadius="12" BorderThickness="1" BorderBrush="{DynamicResource Outline}"/>
           <StackPanel Grid.Column="1" Margin="13,0,3,0" VerticalAlignment="Center">
             <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
-              <Ellipse x:Name="StatusDot" Width="6" Height="6" VerticalAlignment="Center" Fill="{StaticResource Accent}"/>
+              <Ellipse x:Name="StatusDot" Width="6" Height="6" VerticalAlignment="Center" Fill="{DynamicResource Accent}"/>
               <TextBlock x:Name="Status" Text="Ожидание" Margin="6,0,0,0" FontSize="11"
-                         FontWeight="SemiBold" Foreground="{StaticResource Accent}"/>
+                         FontWeight="SemiBold" Foreground="{DynamicResource Accent}"/>
             </StackPanel>
-            <TextBlock x:Name="TrackName" Text="Нет активного трека" FontSize="21" FontWeight="SemiBold"
+            <TextBlock x:Name="TrackName" FontFamily="Manrope, Segoe UI" Text="Нет активного трека" FontSize="21" FontWeight="SemiBold"
                        TextTrimming="CharacterEllipsis" LineHeight="24"/>
             <TextBlock x:Name="Artist" Text="Включите трек в Яндекс Музыке" FontSize="12.5"
-                       Margin="0,4,0,0" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis"/>
+                       Margin="0,4,0,0" Foreground="{DynamicResource Muted}" TextTrimming="CharacterEllipsis"/>
           </StackPanel>
         </Grid>
         <Grid Grid.Row="2" Margin="0,4,0,0">
@@ -265,8 +256,8 @@
           </Grid.RowDefinitions>
           <Slider x:Name="Seek" Style="{StaticResource MediaSlider}" Maximum="100"
                   IsMoveToPointEnabled="False" AutomationProperties.Name="Позиция трека"/>
-          <TextBlock Grid.Row="1" x:Name="Elapsed" Text="—" FontSize="11" Foreground="{StaticResource Muted}"/>
-          <TextBlock Grid.Row="1" x:Name="Duration" Text="—" FontSize="11" HorizontalAlignment="Right" Foreground="{StaticResource Muted}"/>
+          <TextBlock Grid.Row="1" x:Name="Elapsed" Text="—" FontSize="11" Foreground="{DynamicResource Muted}"/>
+          <TextBlock Grid.Row="1" x:Name="Duration" Text="—" FontSize="11" HorizontalAlignment="Right" Foreground="{DynamicResource Muted}"/>
         </Grid>
         <Grid Grid.Row="3">
           <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
@@ -302,16 +293,16 @@
           <ControlTemplate TargetType="Thumb">
             <Grid Background="Transparent">
               <Path x:Name="CornerLines" Data="M 4,11 L 11,4 M 4,7 L 7,4"
-                    Stroke="#94A69C" StrokeThickness="1.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                    Stroke="{DynamicResource Muted}" StrokeThickness="1.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                     HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin=".5,.5"
                     RenderTransform="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}"/>
             </Grid>
             <ControlTemplate.Triggers>
               <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="CornerLines" Property="Stroke" Value="{StaticResource Accent}"/>
+                <Setter TargetName="CornerLines" Property="Stroke" Value="{DynamicResource Accent}"/>
               </Trigger>
               <Trigger Property="IsDragging" Value="True">
-                <Setter TargetName="CornerLines" Property="Stroke" Value="{StaticResource Accent}"/>
+                <Setter TargetName="CornerLines" Property="Stroke" Value="{DynamicResource Accent}"/>
               </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>

@@ -83,6 +83,20 @@ namespace Nota
                 using (var stream = typeof(Controller).Assembly.GetManifestResourceStream("Nota.Icon.ico"))
                     icon = new Icon(stream);
                 var menu = new Forms.ContextMenuStrip();
+                menu.Opening += (sender, args) =>
+                {
+                    bool lightTheme = settings.LightTheme;
+                    if (Forms.SystemInformation.HighContrast)
+                    {
+                        menu.RenderMode = Forms.ToolStripRenderMode.System;
+                        menu.ResetBackColor();
+                        menu.ResetForeColor();
+                        return;
+                    }
+                    menu.Renderer = new MenuRenderer(lightTheme);
+                    menu.BackColor = SurfaceColor(lightTheme);
+                    menu.ForeColor = InkColor(lightTheme);
+                };
                 menu.Items.Add(new Forms.ToolStripMenuItem("Показать мини-плеер", null, (sender, args) => ShowManually()));
                 menu.Items.Add(new Forms.ToolStripMenuItem("Открыть Яндекс Музыку", null, (sender, args) => OpenSource()));
                 automaticItem = new Forms.ToolStripMenuItem("Показывать при сворачивании", null, (sender, args) =>
@@ -93,6 +107,15 @@ namespace Nota
                     UpdateWindow();
                 }) { Checked = settings.AutoShow };
                 menu.Items.Add(automaticItem);
+                var light = new Forms.ToolStripMenuItem("Светлая тема") { Checked = settings.LightTheme };
+                light.Click += (sender, args) =>
+                {
+                    light.Checked = settings.LightTheme = !settings.LightTheme;
+                    view.ApplyTheme(settings.LightTheme);
+                    Draw();
+                    settings.Save();
+                };
+                menu.Items.Add(light);
                 var startupItem = new Forms.ToolStripMenuItem("Запускать при входе в Windows");
                 menu.Opening += (sender, args) => startupItem.Checked = Startup.IsEnabled();
                 startupItem.Click += (sender, args) =>
@@ -103,6 +126,8 @@ namespace Nota
                     startupItem.Checked = Startup.IsEnabled();
                 };
                 menu.Items.Add(startupItem);
+                var about = new Forms.ToolStripMenuItem("О DAKIR", null, (sender, args) => ShowDakir());
+                menu.Items.Add(about);
                 menu.Items.Add(new Forms.ToolStripSeparator());
                 menu.Items.Add(new Forms.ToolStripMenuItem("Выход", null, (sender, args) => Exit()));
                 tray = new Forms.NotifyIcon { Icon = icon, Text = "Нота — мини-плеер", ContextMenuStrip = menu, Visible = true };
@@ -187,6 +212,97 @@ namespace Nota
                 ApplyVolume(requestedVolume.Value, false);
                 requestedVolume = null;
             }
+        }
+
+        private static Color SurfaceColor(bool light)
+        {
+            return ColorTranslator.FromHtml(light ? "#FFFFFF" : "#191621");
+        }
+
+        private static Color InkColor(bool light)
+        {
+            return ColorTranslator.FromHtml(light ? "#120B1F" : "#F8F5FF");
+        }
+
+        private static Color AccentColor(bool light)
+        {
+            return ColorTranslator.FromHtml(light ? "#6335AD" : "#C4A6FF");
+        }
+
+        private sealed class MenuRenderer : Forms.ToolStripProfessionalRenderer
+        {
+            private readonly bool light;
+
+            internal MenuRenderer(bool isLight)
+            {
+                light = isLight;
+                RoundedEdges = false;
+            }
+
+            protected override void OnRenderToolStripBackground(Forms.ToolStripRenderEventArgs e)
+            {
+                e.Graphics.Clear(SurfaceColor(light));
+            }
+
+            protected override void OnRenderImageMargin(Forms.ToolStripRenderEventArgs e) { }
+
+            protected override void OnRenderMenuItemBackground(Forms.ToolStripItemRenderEventArgs e)
+            {
+                if (!e.Item.Selected) return;
+                using (var fill = new SolidBrush(ColorTranslator.FromHtml(light ? "#EEE6FF" : "#332747")))
+                    e.Graphics.FillRectangle(fill, 0, 0, e.Item.Width, e.Item.Height);
+                using (var pen = new Pen(AccentColor(light), 2))
+                    e.Graphics.DrawRectangle(pen, 1, 1, e.Item.Width - 2, e.Item.Height - 2);
+            }
+
+            protected override void OnRenderItemText(Forms.ToolStripItemTextRenderEventArgs e)
+            {
+                e.TextColor = e.Item.Selected ? AccentColor(light) : InkColor(light);
+                base.OnRenderItemText(e);
+            }
+        }
+
+        private void ShowDakir()
+        {
+            using (var stream = typeof(Controller).Assembly.GetManifestResourceStream(settings.LightTheme ? "Nota.DakirLight.png" : "Nota.Dakir.png"))
+            using (var logo = Image.FromStream(stream))
+            using (var dialog = new Forms.Form())
+            {
+                dialog.Text = "Нота · О DAKIR";
+                dialog.StartPosition = Forms.FormStartPosition.CenterScreen;
+                dialog.FormBorderStyle = Forms.FormBorderStyle.FixedDialog;
+                dialog.MinimizeBox = dialog.MaximizeBox = false;
+                dialog.BackColor = SurfaceColor(settings.LightTheme);
+                dialog.ForeColor = InkColor(settings.LightTheme);
+                int unit = dialog.Font.Height;
+                dialog.ClientSize = new System.Drawing.Size(28 * unit, 19 * unit);
+                dialog.Controls.Add(new Forms.PictureBox {
+                    Image = logo, SizeMode = Forms.PictureBoxSizeMode.Zoom,
+                    Bounds = new Rectangle(2*unit, unit, 12*unit, 4*unit)
+                });
+                dialog.Controls.Add(new Forms.Label {
+                    Text = "Инженерия повседневности.\nАлексей Фомин · @Dakirchik\n\nС Нотой можно управлять музыкой, не переключаясь между окнами.",
+                    Bounds = new Rectangle(2*unit, 6*unit, 24*unit, 8*unit)
+                });
+                AddProfile(dialog, "GitHub ↗", "https://github.com/Dakirchik", 2*unit);
+                AddProfile(dialog, "Хабр ↗", "https://habr.com/ru/users/Dakirchik/", 12*unit);
+                dialog.KeyPreview = true;
+                dialog.KeyDown += (s,e) => { if (e.KeyCode == Forms.Keys.Escape) dialog.Close(); };
+                dialog.ShowDialog();
+            }
+        }
+
+        private void AddProfile(Forms.Form parent, string name, string url, int left)
+        {
+            var link = new Forms.LinkLabel {
+                AutoSize = true, Text = name, Left = left, Top = parent.Font.Height * 15,
+                LinkColor = AccentColor(settings.LightTheme), ActiveLinkColor = parent.ForeColor
+            };
+            link.LinkClicked += (s,e) => {
+                try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
+                catch (System.ComponentModel.Win32Exception) { Forms.MessageBox.Show(parent, url, "О DAKIR"); }
+            };
+            parent.Controls.Add(link);
         }
 
         private void ShowManually()

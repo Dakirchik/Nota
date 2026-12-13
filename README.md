@@ -1,10 +1,18 @@
+![DAKIR · Нота](docs/dakir.svg)
+
 # Нота
 
 Мини-плеер для десктопной Яндекс Музыки на Windows 10 и 11. Нота появляется при сворачивании Яндекс Музыки и скрывается, когда её окно снова открыто.
 
 ![Компактный режим Ноты](docs/images/compact.png)
 
-[Скриншот полного режима](docs/images/expanded.png)
+| Тёмная тема | Светлая тема |
+| --- | --- |
+| ![Тёмный плеер](docs/images/expanded.png) | ![Светлый плеер](docs/images/expanded-light.png) |
+
+Для переключения откройте меню значка Ноты в трее и выберите **Светлая тема**. Повторный выбор возвращает тёмное оформление. Настройка сохраняется после выхода.
+
+[Компактный плеер в светлой теме](docs/images/compact-light.png)
 
 ## Запуск
 
@@ -45,3 +53,19 @@
 ```
 
 Сборка [Windows build](.github/workflows/build.yml) запускается при отправке изменений, открытии pull request и вручную из **Actions**. Готовый файл доступен в артефакте **Nota-windows**. [Документация GitHub Actions](https://docs.github.com/en/actions/tutorials/store-and-share-data)
+
+## Лицензия
+
+Код распространяется по [лицензии MIT](LICENSE). © 2026 Aleksey Fomin.
+
+[Условия использования графики DAKIR](NOTICE.txt)
+
+---
+
+## О DAKIR
+
+В меню значка «Нота» в области уведомлений выберите **О DAKIR**.
+
+**DAKIR — Инженерия повседневности.**
+
+Built by DAKIR · [GitHub](https://github.com/Dakirchik) · [Хабр](https://habr.com/ru/users/Dakirchik/)

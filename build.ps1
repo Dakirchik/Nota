@@ -42,6 +42,8 @@ $options = @(
     "/win32icon:$sourceFolder\Nota.ico"
     "/win32manifest:$sourceFolder\Nota.manifest"
     "/resource:$sourceFolder\Nota.ico,Nota.Icon.ico"
+    "/resource:$sourceFolder\Dakir.png,Nota.Dakir.png"
+    "/resource:$sourceFolder\DakirLight.png,Nota.DakirLight.png"
     "/resource:$sourceFolder\Player.xaml,Nota.Player.xaml"
 )
 

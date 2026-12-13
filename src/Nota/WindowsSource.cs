@@ -211,6 +211,7 @@ namespace Nota
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NotaMiniPlayer", "settings.txt");
 
         internal bool Topmost = true;
+        internal bool LightTheme;
         internal bool AutoShow = true;
         internal WindowPlacement? Placement;
         internal bool Expanded;
@@ -224,6 +225,7 @@ namespace Nota
             {
                 foreach (var line in File.ReadAllLines(FilePath))
                 {
+                    if (line == "LightTheme=1") settings.LightTheme = true;
                     if (line == "Topmost=0") settings.Topmost = false;
                     if (line == "AutoShow=0") settings.AutoShow = false;
                     if (line == "Expanded=1") settings.Expanded = true;
@@ -247,6 +249,7 @@ namespace Nota
                 Directory.CreateDirectory(Path.GetDirectoryName(FilePath));
                 File.WriteAllLines(FilePath, new[]
                 {
+                    "LightTheme=" + (LightTheme ? "1" : "0"),
                     "Topmost=" + (Topmost ? "1" : "0"),
                     "AutoShow=" + (AutoShow ? "1" : "0"),
                     "Placement=" + (Placement.HasValue ? Placement.Value.Serialize() : ""),
