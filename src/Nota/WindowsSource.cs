@@ -157,6 +157,13 @@ namespace Nota
             public int Left, Top, Right, Bottom;
         }
 
+        internal static void PinWithoutActivation(Window window)
+        {
+            var handle = new WindowInteropHelper(window).Handle;
+            if (handle != IntPtr.Zero)
+                SetWindowPos(handle, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
+        }
+
         private delegate bool EnumWindowsProc(IntPtr window, IntPtr parameters);
 
         [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindowsProc callback, IntPtr parameters);

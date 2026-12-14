@@ -259,7 +259,9 @@ namespace Nota
                 if (!placement.HasValue) placement = WindowsSource.DefaultPlacement(Window, sourceWindow);
                 UpdateResizeCorner();
                 ApplySize(settings.Expanded ? settings.FullSize : settings.CompactSize);
+                Window.Topmost = settings.Topmost;
                 Window.Show();
+                if (settings.Topmost) WindowsSource.PinWithoutActivation(Window);
             }
             finally { positioning = false; }
         }

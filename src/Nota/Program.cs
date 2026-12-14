@@ -107,6 +107,9 @@ namespace Nota
                     UpdateWindow();
                 }) { Checked = settings.AutoShow };
                 menu.Items.Add(automaticItem);
+                var pin = new Forms.ToolStripMenuItem("Поверх окон", null, (sender, args) => ToggleTopmost());
+                menu.Opening += (sender, args) => pin.Checked = settings.Topmost;
+                menu.Items.Add(pin);
                 var light = new Forms.ToolStripMenuItem("Светлая тема") { Checked = settings.LightTheme };
                 light.Click += (sender, args) =>
                 {
@@ -128,6 +131,18 @@ namespace Nota
                 menu.Items.Add(startupItem);
                 var about = new Forms.ToolStripMenuItem("О DAKIR", null, (sender, args) => ShowDakir());
                 menu.Items.Add(about);
+                var check = new Forms.ToolStripMenuItem("Проверить обновления (нужен интернет)");
+                check.Click += async (sender, args) =>
+                {
+                    check.Enabled = false;
+                    try { await Package.CheckAsync(); }
+                    finally { if (!Exiting) check.Enabled = true; }
+                };
+                menu.Items.Add(check);
+                menu.Items.Add(new Forms.ToolStripMenuItem("Удалить Ноту…", null, (sender, args) =>
+                {
+                    if (Package.Remove()) Exit();
+                }));
                 menu.Items.Add(new Forms.ToolStripSeparator());
                 menu.Items.Add(new Forms.ToolStripMenuItem("Выход", null, (sender, args) => Exit()));
                 tray = new Forms.NotifyIcon { Icon = icon, Text = "Нота — мини-плеер", ContextMenuStrip = menu, Visible = true };
@@ -342,6 +357,8 @@ namespace Nota
         internal void ToggleTopmost()
         {
             settings.Topmost = !settings.Topmost;
+            view.Window.Topmost = settings.Topmost;
+            if (settings.Topmost && view.Window.IsVisible) WindowsSource.PinWithoutActivation(view.Window);
             if (!demo) settings.Save();
             Draw();
         }
