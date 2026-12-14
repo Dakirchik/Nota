@@ -299,8 +299,8 @@ namespace Nota
                     Text = "Инженерия повседневности.\nАлексей Фомин · @Dakirchik\n\nС Нотой можно управлять музыкой, не переключаясь между окнами.",
                     Bounds = new Rectangle(2*unit, 6*unit, 24*unit, 8*unit)
                 });
-                AddProfile(dialog, "GitHub ↗", "https://github.com/Dakirchik", 2*unit);
-                AddProfile(dialog, "Хабр ↗", "https://habr.com/ru/users/Dakirchik/", 12*unit);
+                AddProfile(dialog, "Сайт ↗", "https://dakir.tech/", 2*unit);
+                AddProfile(dialog, "Telegram ↗", "https://t.me/dakirtech", 12*unit);
                 dialog.KeyPreview = true;
                 dialog.KeyDown += (s,e) => { if (e.KeyCode == Forms.Keys.Escape) dialog.Close(); };
                 dialog.ShowDialog();

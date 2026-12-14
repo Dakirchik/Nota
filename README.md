@@ -74,4 +74,4 @@
 
 **DAKIR — Инженерия повседневности.**
 
-Built by DAKIR · [GitHub](https://github.com/Dakirchik) · [Хабр](https://habr.com/ru/users/Dakirchik/)
+Built by [DAKIR](https://dakir.tech/) · [Telegram](https://t.me/dakirtech)
