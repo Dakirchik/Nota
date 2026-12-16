@@ -9,18 +9,20 @@ using System.Windows.Interop;
 using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Media.Animation;
 using System.Windows.Threading;
 
 namespace Nota
 {
     internal sealed class PlayerView
     {
-        private readonly TextBlock source, status, title, artist, elapsed, duration, compactTitle, compactDetail, volumePercent;
+        private readonly TextBlock status, title, artist, elapsed, duration, compactTitle, compactDetail, volumePercent, fullVolumePercent;
         private readonly Border cover, compactCover, frame, volumeAnchor, volumePopupSurface;
         private readonly Grid compactLayout, expandedLayout;
         private readonly System.Windows.Shapes.Ellipse statusDot;
         private readonly System.Windows.Shapes.Path playIcon, compactPlayIcon, pinIcon, volumeIcon, compactVolumeIcon;
         private readonly Button previous, play, next, restore, mute, pin, compactPlay, expand, collapse;
+        private readonly Button favorite, compactFavorite, theme;
         private readonly Button compactPrevious, compactNext, compactVolumeButton;
         private readonly Slider seek, volume, compactSeek, compactVolume;
         private readonly Thumb resizeCorner;
@@ -41,6 +43,16 @@ namespace Nota
             palette["Outline"] = Paint(light ? "#DFDAE9" : "#353040");
             palette["Raised"] = Paint(light ? "#F2EFF8" : "#23202E");
             palette["Tint"] = Paint(light ? "#EEE6FF" : "#332747");
+            Label(theme, light ? "Тёмная тема" : "Светлая тема");
+            Find<System.Windows.Shapes.Path>("ThemeIcon").Data = Geometry.Parse(light
+                ? "M 8,2 A 7,7 0 1 0 16,10 A 6.5,6.5 0 0 1 8,2 Z"
+                : "M 13,9 A 4,4 0 1 1 5,9 A 4,4 0 1 1 13,9 M 9,1 V 2.5 M 9,15.5 V 17 M 1,9 H 2.5 M 15.5,9 H 17 M 3,3 L 4.5,4.5 M 13.5,13.5 L 15,15 M 3,15 L 4.5,13.5 M 13.5,4.5 L 15,3");
+            var resource = light ? "Nota.DakirLight.png" : "Nota.Dakir.png";
+            using (var stream = typeof(PlayerView).Assembly.GetManifestResourceStream(resource))
+            {
+                var logo = BitmapFrame.Create(stream, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+                Find<Image>("BrandMark").Source = logo;
+            }
         }
 
         private static Brush Paint(string hex)
@@ -56,6 +68,7 @@ namespace Nota
         private bool updating, keyboardVolume, positioning;
         private Slider seeking;
         private object shownArt;
+        private DateTime? missingArtSince;
         private WindowPlacement? placement;
         private readonly Settings settings;
         private System.Drawing.Point resizeStart;
@@ -94,7 +107,6 @@ namespace Nota
             volumePercent = Find<TextBlock>("VolumePercent");
             expand = Find<Button>("Expand");
             collapse = Find<Button>("Collapse");
-            source = Find<TextBlock>("Source");
             status = Find<TextBlock>("Status");
             title = Find<TextBlock>("TrackName");
             artist = Find<TextBlock>("Artist");
@@ -113,7 +125,16 @@ namespace Nota
             pin = Find<Button>("Pin");
             seek = Find<Slider>("Seek");
             volume = Find<Slider>("Volume");
+            favorite = Find<Button>("Favorite");
+            compactFavorite = Find<Button>("CompactFavorite");
+            theme = Find<Button>("Theme");
+            fullVolumePercent = Find<TextBlock>("FullVolumePercent");
             ApplyTheme(settings.LightTheme);
+            Window.SourceInitialized += (sender, args) => WindowsSource.AttachSnapping(Window);
+            theme.Click += (sender, args) => controller.ToggleTheme();
+            Find<Button>("About").Click += (sender, args) => controller.ShowDakir();
+            favorite.Click += (sender, args) => controller.ToggleFavorite();
+            compactFavorite.Click += (sender, args) => controller.ToggleFavorite();
             placeholder = Art(false);
             demoCover = Art(true);
 
@@ -192,16 +213,10 @@ namespace Nota
                     args.Handled = true;
                 }
             };
-            AttachSeek(seek, controller);
-            AttachSeek(compactSeek, controller);
-            volume.ValueChanged += (sender, args) =>
-            {
-                if (!updating) controller.RequestVolume((float)volume.Value);
-            };
-            compactVolume.ValueChanged += (sender, args) =>
-            {
-                if (!updating) controller.RequestVolume((float)compactVolume.Value);
-            };
+            AttachSlider(seek, controller, true);
+            AttachSlider(compactSeek, controller, true);
+            AttachSlider(volume, controller, false);
+            AttachSlider(compactVolume, controller, false);
 
             volumeCloseTimer = new DispatcherTimer(DispatcherPriority.Input, Window.Dispatcher)
                 { Interval = TimeSpan.FromMilliseconds(220) };
@@ -241,6 +256,7 @@ namespace Nota
             {
                 if (Window.IsVisible) return;
                 CancelSeek();
+                if (volume.IsMouseCaptured) volume.ReleaseMouseCapture();
                 if (resizeCorner.IsDragging) resizeCorner.CancelDrag();
                 CloseVolume();
                 if (positionSaveTimer.IsEnabled) SavePlacement(controller);
@@ -289,7 +305,7 @@ namespace Nota
         private void ApplySize(Size requested)
         {
             bool expanded = settings.Expanded;
-            double minWidth = expanded ? CollapseWidth : 256;
+            double minWidth = expanded ? CollapseWidth : 278;
             double minHeight = expanded ? 248 : 66;
             double maxWidth = expanded ? 580 : ExpandWidth - 1;
             double maxHeight = expanded ? 360 : 100;
@@ -306,6 +322,17 @@ namespace Nota
             {
                 Window.Width = Math.Max(minWidth, Math.Min(maxWidth, requested.Width));
                 Window.Height = Math.Max(minHeight, Math.Min(maxHeight, requested.Height));
+                if (expanded)
+                {
+                    // Reserve the square before the first layout pass, even with no image.
+                    cover.Width = cover.Height = Math.Min(Math.Min(146, Window.Width * .26),
+                        80 + (Window.Height - minHeight) * .625);
+                    bool large = Window.Width >= 460 && Window.Height >= 290;
+                    title.FontSize = large ? 25 : 20;
+                    artist.FontSize = large ? 15 : 12.5;
+                    play.Width = play.Height = large ? 52 : 44;
+                    play.Margin = new Thickness(large ? 14 : 6, 0, large ? 14 : 6, 0);
+                }
                 if (hasWindow) WindowsSource.Position(Window, placement.Value);
             }
             finally { positioning = wasPositioning; }
@@ -345,13 +372,12 @@ namespace Nota
             return false;
         }
 
-        internal void Render(NowPlaying track, AppVolume sound, bool demo, bool unavailable, bool pinned, string feedback,
-            double? pendingPosition)
+        internal void Render(NowPlaying track, AppVolume sound, bool? liked, bool demo, bool unavailable, bool pinned, string feedback,
+            double? pendingPosition, bool likePending)
         {
             updating = true;
             try
             {
-                source.Text = demo ? "Демонстрация" : "Яндекс Музыка";
                 bool hasTrack = !String.IsNullOrWhiteSpace(track.Title);
                 status.Text = feedback ?? (hasTrack ? (track.Playing ? "Воспроизведение" : "Пауза") : "Ожидание");
                 status.Foreground = statusDot.Fill = track.Playing ? accent : muted;
@@ -364,13 +390,7 @@ namespace Nota
                 compactTitle.Text = hasTrack ? track.Title : "Нет трека";
                 compactTitle.ToolTip = hasTrack ? track.Title + Environment.NewLine + artist.Text : artist.Text;
 
-                object art = (object)track.Cover ?? (demo ? demoCover : placeholder);
-                if (!ReferenceEquals(shownArt, art))
-                {
-                    cover.Background = compactCover.Background = track.Cover != null
-                        ? new ImageBrush(track.Cover) { Stretch = Stretch.UniformToFill } : (Brush)art;
-                    shownArt = art;
-                }
+                UpdateArtwork(track.Cover, demo);
                 seek.IsEnabled = compactSeek.IsEnabled = track.CanSeek;
                 if (seeking == null)
                 {
@@ -379,9 +399,23 @@ namespace Nota
                     elapsed.Text = track.Duration > 0 || track.Position > 0 ? Time(pendingPosition ?? track.Position) : "—";
                 }
                 duration.Text = track.Duration > 0 ? Time(track.Duration) : "—";
-                compactDetail.Text = feedback ?? (track.Duration > 0
-                    ? elapsed.Text + " / " + duration.Text
-                    : track.Position > 0 ? elapsed.Text : hasTrack ? artist.Text : source.Text);
+                var timing = elapsed.Text + " / " + duration.Text;
+                compactSeek.ToolTip = timing;
+                compactDetail.Text = feedback ?? (seeking != null || pendingPosition.HasValue
+                    ? timing : hasTrack ? artist.Text : "Яндекс Музыка");
+                compactDetail.ToolTip = artist.Text;
+
+                bool canLike = hasTrack && liked.HasValue;
+                bool selected = !likePending && canLike && liked.GetValueOrDefault();
+                var likeLabel = likePending ? "Сохраняем отметку…" :
+                    !canLike ? "Нет данных об отметке «Нравится»" :
+                    selected ? "Убрать из любимых" : "Добавить в любимые";
+                favorite.IsEnabled = compactFavorite.IsEnabled = canLike && !likePending;
+                favorite.Tag = compactFavorite.Tag = selected ? accent : Brushes.Transparent;
+                favorite.Foreground = compactFavorite.Foreground = selected || likePending ? accent :
+                    canLike ? (Brush)Window.Resources["Icon"] : muted;
+                Label(favorite, likeLabel);
+                Label(compactFavorite, likeLabel);
                 previous.IsEnabled = compactPrevious.IsEnabled = track.CanPrevious;
                 next.IsEnabled = compactNext.IsEnabled = track.CanNext;
                 play.IsEnabled = compactPlay.IsEnabled = track.CanPlayPause;
@@ -395,16 +429,17 @@ namespace Nota
                 Label(pin, pinned ? "Открепить от верхнего слоя" : "Поверх окон");
 
                 volume.IsEnabled = mute.IsEnabled = compactVolume.IsEnabled = compactVolumeButton.IsEnabled = sound != null;
-                if (!volume.IsMouseCaptureWithin) volume.Value = sound == null ? 0 : sound.Level;
-                if (!compactVolume.IsMouseCaptureWithin) compactVolume.Value = sound == null ? 0 : sound.Level;
-                volumePercent.Text = sound == null ? "—" : Math.Round(sound.Level * 100) + "%";
-                volume.ToolTip = sound == null ? "Громкость доступна после начала воспроизведения" :
-                    String.Format("Громкость приложения {0:P0}", sound.Level);
+                if (!volume.IsMouseCaptureWithin) volume.Value = sound == null ? 0 : sound.DisplayLevel;
+                if (!compactVolume.IsMouseCaptureWithin) compactVolume.Value = sound == null ? 0 : sound.DisplayLevel;
+                fullVolumePercent.Text = volumePercent.Text = sound == null ? "—" : Math.Round(sound.DisplayLevel * 100) + "%";
+                volume.ToolTip = sound == null ? "Откройте плеер Яндекс Музыки и снова сверните окно" :
+                    sound.SessionMuted ? "Звук Яндекс Музыки выключен в микшере Windows" :
+                    String.Format("Громкость Яндекс Музыки {0:P0}", sound.DisplayLevel);
                 ToolTipService.SetShowOnDisabled(volume, true);
                 compactVolumeButton.ToolTip = sound == null ? volume.ToolTip : null;
                 ToolTipService.SetShowOnDisabled(compactVolumeButton, true);
-                volumeIcon.Data = compactVolumeIcon.Data = sound != null && !sound.Muted && sound.Level > 0 ? VolumeShape : MuteShape;
-                var muteLabel = sound != null && sound.Muted ? "Включить звук" : "Выключить звук";
+                volumeIcon.Data = compactVolumeIcon.Data = sound != null && !sound.Muted ? VolumeShape : MuteShape;
+                var muteLabel = sound == null ? "Громкость недоступна" : sound.Muted ? "Включить звук" : "Выключить звук";
                 Label(mute, muteLabel);
                 AutomationProperties.SetName(compactVolumeButton, muteLabel);
                 if (sound == null && volumePopup.IsOpen) CloseVolume();
@@ -412,48 +447,95 @@ namespace Nota
             finally { updating = false; }
         }
 
-        private void AttachSeek(Slider slider, Controller controller)
+        private void UpdateArtwork(BitmapSource image, bool demo)
+        {
+            if (image == null && !demo && shownArt is BitmapSource)
+            {
+                // Keep the old image across brief missing-thumbnail reports.
+                if (!missingArtSince.HasValue) missingArtSince = DateTime.UtcNow;
+                if ((DateTime.UtcNow - missingArtSince.Value).TotalMilliseconds < 700) return;
+            }
+            missingArtSince = null;
+            object art = (object)image ?? (demo ? demoCover : placeholder);
+            if (ReferenceEquals(shownArt, art)) return;
+
+            var brush = image == null ? (Brush)art : new ImageBrush(image) { Stretch = Stretch.UniformToFill };
+            if (brush.CanFreeze) brush.Freeze();
+            SetArtwork(cover, brush);
+            SetArtwork(compactCover, brush);
+            shownArt = art;
+        }
+
+        private static void SetArtwork(Border surface, Brush next)
+        {
+            var previous = (Border)surface.Child;
+            previous.BeginAnimation(UIElement.OpacityProperty, null);
+            previous.Background = surface.IsVisible && SystemParameters.ClientAreaAnimation ? surface.Background : null;
+            surface.Background = next;
+            if (previous.Background == null) return;
+            var fade = new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(160)) { FillBehavior = FillBehavior.Stop };
+            previous.BeginAnimation(UIElement.OpacityProperty, fade);
+        }
+
+        private void ChangeVolume(Controller controller, Slider slider)
+        {
+            fullVolumePercent.Text = volumePercent.Text = Math.Round(slider.Value * 100) + "%";
+            controller.RequestVolume((float)slider.Value);
+        }
+
+        private void AttachSlider(Slider slider, Controller controller, bool isSeek)
         {
             slider.PreviewMouseDown += (sender, args) =>
             {
                 if (args.ChangedButton != MouseButton.Left || !slider.IsEnabled || !slider.CaptureMouse()) return;
-                seeking = slider;
+                if (isSeek) seeking = slider;
                 slider.Focus();
-                SetSeekPosition(slider, args);
+                SetSliderPosition(slider, args, isSeek);
                 args.Handled = true;
             };
             slider.PreviewMouseMove += (sender, args) =>
             {
-                if (seeking != slider || args.LeftButton != MouseButtonState.Pressed) return;
-                SetSeekPosition(slider, args);
+                if (!slider.IsMouseCaptured || args.LeftButton != MouseButtonState.Pressed) return;
+                SetSliderPosition(slider, args, isSeek);
                 args.Handled = true;
             };
             slider.PreviewMouseUp += (sender, args) =>
             {
-                if (seeking != slider || args.ChangedButton != MouseButton.Left) return;
-                SetSeekPosition(slider, args);
-                CancelSeek();
-                controller.RequestSeek(slider.Value);
+                if (!slider.IsMouseCaptured || args.ChangedButton != MouseButton.Left) return;
+                SetSliderPosition(slider, args, isSeek);
+                slider.ReleaseMouseCapture();
+                if (isSeek) controller.RequestSeek(slider.Value);
+                else controller.FlushVolume();
                 args.Handled = true;
             };
             slider.LostMouseCapture += (sender, args) => { if (seeking == slider) seeking = null; };
             slider.ValueChanged += (sender, args) =>
             {
                 if (updating) return;
+                if (!isSeek)
+                {
+                    ChangeVolume(controller, slider);
+                    return;
+                }
                 elapsed.Text = Time(slider.Value);
                 compactDetail.Text = elapsed.Text + " / " + duration.Text;
                 if (seeking == null) controller.RequestSeek(slider.Value);
             };
         }
 
-        private static void SetSeekPosition(Slider slider, MouseEventArgs args)
+        private static void SetSliderPosition(Slider slider, MouseEventArgs args, bool isSeek)
         {
             var track = (Track)slider.Template.FindName("PART_Track", slider);
             var inset = track.Thumb.ActualWidth / 2;
             var travel = track.ActualWidth - inset * 2;
             if (travel <= 0) return;
-            var fraction = (args.GetPosition(track).X - inset) / travel;
-            slider.Value = slider.Minimum + (slider.Maximum - slider.Minimum) * Math.Max(0, Math.Min(1, fraction));
+            SetSliderFraction(slider, (args.GetPosition(track).X - inset) / travel, isSeek);
+        }
+
+        private static void SetSliderFraction(Slider slider, double position, bool isSeek)
+        {
+            double fraction = Math.Max(0, Math.Min(1, position));
+            slider.Value = isSeek ? slider.Minimum + (slider.Maximum - slider.Minimum) * fraction : Math.Round(fraction, 2);
         }
 
         private void CancelSeek()
@@ -467,6 +549,7 @@ namespace Nota
         {
             volumeCloseTimer.Stop();
             keyboardVolume = false;
+            if (compactVolume.IsMouseCaptured) compactVolume.ReleaseMouseCapture();
             volumePopup.IsOpen = false;
         }
 

@@ -30,6 +30,7 @@ $assemblies = @(
     'WPF\PresentationCore.dll'
     'WPF\PresentationFramework.dll'
     'System.Xaml.dll'
+    'Accessibility.dll'
     'System.Drawing.dll'
     'System.Windows.Forms.dll'
     'System.Runtime.InteropServices.WindowsRuntime.dll'

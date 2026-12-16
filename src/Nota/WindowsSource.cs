@@ -93,6 +93,64 @@ namespace Nota
             return true;
         }
 
+        internal static void AttachSnapping(Window player)
+        {
+            var handle = new WindowInteropHelper(player).Handle;
+            var source = HwndSource.FromHwnd(handle);
+            var horizontal = new SnapAxis();
+            var vertical = new SnapAxis();
+            int offsetX = 0, offsetY = 0;
+            bool moving = false;
+            source.AddHook(delegate(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
+            {
+                const int EnterMove = 0x0231, Moving = 0x0216, ExitMove = 0x0232;
+                Rect bounds;
+                if (message == EnterMove && GetWindowRect(hwnd, out bounds))
+                {
+                    var cursor = Cursor.Position;
+                    offsetX = cursor.X - bounds.Left;
+                    offsetY = cursor.Y - bounds.Top;
+                    horizontal.Reset();
+                    vertical.Reset();
+                    moving = true;
+                }
+                else if (message == ExitMove) moving = false;
+                else if (moving && message == Moving)
+                {
+                    // Track the raw pointer, so a snapped rectangle never traps the drag.
+                    var cursor = Cursor.Position;
+                    var area = Screen.FromPoint(cursor).WorkingArea;
+                    var dpi = source.CompositionTarget.TransformToDevice;
+                    bounds = (Rect)Marshal.PtrToStructure(lParam, typeof(Rect));
+                    int width = bounds.Right - bounds.Left, height = bounds.Bottom - bounds.Top;
+                    bounds.Left = horizontal.Move(cursor.X - offsetX, area.Left, area.Right - width, dpi.M11);
+                    bounds.Top = vertical.Move(cursor.Y - offsetY, area.Top, area.Bottom - height, dpi.M22);
+                    bounds.Right = bounds.Left + width;
+                    bounds.Bottom = bounds.Top + height;
+                    Marshal.StructureToPtr(bounds, lParam, false);
+                    handled = true;
+                    return new IntPtr(1);
+                }
+                return IntPtr.Zero;
+            });
+        }
+
+        internal sealed class SnapAxis
+        {
+            private int? held;
+
+            internal void Reset() { held = null; }
+
+            internal int Move(int position, int start, int end, double scale)
+            {
+                if ((held == start || held == end) && Math.Abs(position - held.Value) <= 21 * scale)
+                    return held.Value;
+                int edge = Math.Abs(position - start) < Math.Abs(position - end) ? start : end;
+                held = Math.Abs(position - edge) <= 11 * scale ? (int?)edge : null;
+                return held ?? position;
+            }
+        }
+
         internal static WindowPlacement DefaultPlacement(Window player, IntPtr source)
         {
             var screen = source == IntPtr.Zero
@@ -222,7 +280,7 @@ namespace Nota
         internal bool AutoShow = true;
         internal WindowPlacement? Placement;
         internal bool Expanded;
-        internal Size CompactSize = new Size(256, 66);
+        internal Size CompactSize = new Size(278, 66);
         internal Size FullSize = new Size(388, 268);
 
         internal static Settings Read()

@@ -1,164 +1,265 @@
 using System;
 using System.Runtime.InteropServices;
+using Accessibility;
+using System.Threading.Tasks;
 
 namespace Nota
 {
     internal sealed class AppVolume
     {
         internal float Level;
-        internal bool Muted;
+        internal bool SessionMuted, PlayerMuted;
+        internal bool Muted { get { return SessionMuted || PlayerMuted || Level == 0; } }
+        internal float DisplayLevel { get { return Muted ? 0 : Level; } }
+    }
 
-        internal static AppVolume Read()
+    // Access only the playback controls exposed by the desktop app. The Windows
+    // session mixer is a separate gain stage and must not be used as a fallback.
+    internal sealed class MusicControls
+    {
+        private const int Link = 30, List = 33, ListItem = 34, Button = 43, Slider = 51;
+        private const int Unavailable = 1, Pressed = 8, Checked = 16, Invisible = 0x8000;
+        private IntPtr window;
+        private IAccessible volume, mute, like, timeline;
+        private IAccessibleValue range;
+        private DateTime retryAt, unmuteDeadline;
+        private float? unmuteAtLevel;
+
+        internal sealed class Snapshot
         {
-            AppVolume first = null;
-            Visit((volume, state) =>
-            {
-                var sample = new AppVolume { Level = volume.GetMasterVolume(), Muted = volume.GetMute() };
-                if (state == 1) { first = sample; return true; }
-                if (first == null) first = sample;
-                return false;
-            });
-            return first;
+            internal AppVolume Sound;
+            internal bool? Liked;
+            internal bool VolumeSent, LikeSent;
         }
 
-        internal static bool Set(float? level, bool? mute)
+        // Serialized by Controller on the thread pool. Do not block WPF on COM calls.
+        internal async Task<Snapshot> UpdateAsync(IntPtr target, float? level, bool toggleMute, bool? desiredLike, bool rescan)
         {
-            bool applied = false;
-            Visit((volume, state) =>
-            {
-                var context = Guid.Empty;
-                if (level.HasValue) volume.SetMasterVolume(level.Value, ref context);
-                if (mute.HasValue) volume.SetMute(mute.Value, ref context);
-                applied = true;
-                return false;
-            });
-            return applied;
-        }
-
-        private static void Visit(Func<ISimpleAudioVolume, int, bool> visitor)
-        {
-            IMMDeviceEnumerator devices = null;
-            IMMDeviceCollection active = null;
+            var result = new Snapshot();
             try
             {
-                var type = Type.GetTypeFromCLSID(new Guid("BCDE0395-E52F-467C-8E3D-C4579291692E"));
-                devices = (IMMDeviceEnumerator)Activator.CreateInstance(type);
-                active = devices.EnumAudioEndpoints(0, 1); // Active render endpoints.
-                for (uint index = 0, count = active.GetCount(); index < count; index++)
+                if (window != target)
                 {
-                    IMMDevice device = null;
-                    try
-                    {
-                        device = active.Item(index);
-                        if (VisitDevice(device, visitor)) return;
-                    }
-                    catch (COMException) { }
-                    finally { Release(device); }
+                    Clear();
+                    window = target;
+                    unmuteAtLevel = null;
+                    retryAt = DateTime.MinValue;
                 }
-            }
-            catch (COMException) { }
-            catch (UnauthorizedAccessException) { }
-            catch (InvalidCastException) { }
-            finally { Release(active); Release(devices); }
-        }
+                if (target == IntPtr.Zero) return result;
+                if (volume == null && (rescan || DateTime.UtcNow >= retryAt)) FindPanel();
+                if (volume == null) return result;
 
-        private static bool VisitDevice(IMMDevice device, Func<ISimpleAudioVolume, int, bool> visitor)
-        {
-            object manager = null;
-            IAudioSessionEnumerator sessions = null;
-            try
+                // Re-enumerating a minimized Electron window can return the same
+                // cached tree for minutes. A native hit test requests a renderer
+                // update without focusing the window or generating mouse input.
+                if (WindowsSource.IsMinimized(target) && RequestPanelUpdate(timeline ?? volume))
+                    await Task.Delay(60).ConfigureAwait(false);
+
+                // A renderer update can replace the controls along with the track.
+                if (rescan || desiredLike.HasValue || DateTime.UtcNow >= retryAt)
+                    FindPanel();
+                if (volume == null) return result;
+                if (range == null) range = GetRange(volume);
+                var value = range.CurrentValue();
+                if (value != null && Convert.ToDouble(range.MinimumValue()) == 0 &&
+                    Convert.ToDouble(range.MaximumValue()) == 1)
+                {
+                    float current = Convert.ToSingle(value);
+                    if (current >= 0 && current <= 1)
+                    {
+                        string action = mute == null ? null : mute.get_accName(0);
+                        result.Sound = new AppVolume
+                        {
+                            Level = current,
+                            PlayerMuted = action == "Включить звук" || action == "Turn on sound",
+                            SessionMuted = MusicSession.IsMuted()
+                        };
+                    }
+                }
+                if (result.Sound != null)
+                    result.VolumeSent = ApplySound(result.Sound, level, toggleMute);
+
+                int state = State(like);
+                if ((state & (Unavailable | Invisible)) == 0 && IsLike(like.get_accName(0)))
+                {
+                    result.Liked = (state & (Pressed | Checked)) != 0;
+                    if (desiredLike.HasValue && desiredLike != result.Liked)
+                    {
+                        like.accDoDefaultAction(0);
+                        result.LikeSent = true;
+                    }
+                }
+                if (result.Sound == null || !result.Liked.HasValue)
+                    retryAt = DateTime.MinValue;
+            }
+            catch (Exception ex)
             {
-                var iid = typeof(IAudioSessionManager2).GUID;
-                manager = device.Activate(ref iid, 23, IntPtr.Zero);
-                sessions = ((IAudioSessionManager2)manager).GetSessionEnumerator();
-                for (int index = 0, count = sessions.GetCount(); index < count; index++)
-                {
-                    object session = null;
-                    try
-                    {
-                        session = sessions.GetSession(index);
-                        var details = session as IAudioSessionControl2;
-                        if (details == null) continue;
-                        int state = details.GetState();
-                        if (state == 2 || !WindowsSource.IsMusicProcess(details.GetProcessId())) continue;
-                        var volume = session as ISimpleAudioVolume;
-                        if (volume != null && visitor(volume, state)) return true;
-                    }
-                    catch (COMException) { }
-                    finally { Release(session); }
-                }
-                return false;
+                if (!(ex is COMException || ex is InvalidCastException || ex is InvalidComObjectException ||
+                    ex is ArgumentException || ex is UnauthorizedAccessException || ex is FormatException ||
+                    ex is NotSupportedException || ex is OverflowException)) throw;
+                Clear();
+                retryAt = DateTime.UtcNow.AddMilliseconds(250);
             }
-            finally { Release(sessions); Release(manager); }
+            return result;
         }
 
-        private static void Release(object value)
+        private bool ApplySound(AppVolume sound, float? level, bool toggleMute)
         {
-            if (value != null) Marshal.ReleaseComObject(value);
+            if (level.HasValue || toggleMute || DateTime.UtcNow >= unmuteDeadline)
+                unmuteAtLevel = null;
+            if (level.HasValue)
+            {
+                range.SetCurrentValue(Math.Round((double)level.Value, 2));
+                // Wait for the requested level before releasing a mixer mute.
+                // Otherwise the old (possibly louder) value could play first.
+                if (sound.SessionMuted && level.Value > 0)
+                {
+                    unmuteAtLevel = level;
+                    unmuteDeadline = DateTime.UtcNow.AddSeconds(2);
+                }
+                return true;
+            }
+            if (toggleMute)
+            {
+                if (!sound.SessionMuted || sound.PlayerMuted || sound.Level == 0)
+                {
+                    if ((State(mute) & (Unavailable | Invisible)) != 0) return false;
+                    mute.accDoDefaultAction(0);
+                }
+                return !sound.SessionMuted || MusicSession.Unmute();
+            }
+            if (unmuteAtLevel.HasValue && !sound.PlayerMuted && Math.Abs(sound.Level - unmuteAtLevel.Value) < .005)
+            {
+                unmuteAtLevel = null;
+                if (sound.SessionMuted && MusicSession.Unmute()) sound.SessionMuted = false;
+            }
+            return false;
         }
 
-        [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-        private interface IMMDeviceEnumerator
+        private static bool RequestPanelUpdate(IAccessible control)
         {
-            IMMDeviceCollection EnumAudioEndpoints(int dataFlow, uint stateMask);
+            int x, y, width, height;
+            control.accLocation(out x, out y, out width, out height, 0);
+            if (width <= 0 || height <= 0) return false;
+            control.accHitTest(x + width / 2, y + height / 2);
+            return true;
         }
 
-        [ComImport, Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-        private interface IMMDeviceCollection
+        private void Clear()
         {
-            uint GetCount();
-            IMMDevice Item(uint index);
+            volume = mute = like = timeline = null;
+            range = null;
         }
 
-        [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-        private interface IMMDevice
+        private static int State(IAccessible item)
         {
-            [return: MarshalAs(UnmanagedType.IUnknown)]
-            object Activate(ref Guid iid, uint clsContext, IntPtr activationParameters);
+            object state = item == null ? null : item.get_accState(0);
+            return state is int ? (int)state : Unavailable;
         }
 
-        [ComImport, Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-        private interface IAudioSessionManager2
+        private static bool IsLike(string name)
         {
-            void GetAudioSessionControl();
-            void GetSimpleAudioVolume();
-            IAudioSessionEnumerator GetSessionEnumerator();
+            return name == "Нравится" || name == "Like";
         }
 
-        [ComImport, Guid("E2F5BB11-0570-40CA-ACDD-3AA01277DEE8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-        private interface IAudioSessionEnumerator
+        private void FindPanel()
         {
-            int GetCount();
-            [return: MarshalAs(UnmanagedType.IUnknown)]
-            object GetSession(int index);
+            Clear();
+            retryAt = DateTime.UtcNow.AddMilliseconds(750);
+            IAccessible root;
+            var iid = typeof(IAccessible).GUID;
+            if (AccessibleObjectFromWindow(window, 0xfffffffc, ref iid, out root) != 0 || root == null) return;
+            // Chromium initially publishes a minimal tree. Request IAccessible2
+            // support even before the renderer has exposed its numeric values.
+            var service = typeof(IAccessible).GUID;
+            var ia2 = new Guid("E89F726E-C4F4-4C19-BB19-B647D7FA8478");
+            object unused;
+            var provider = root as IServiceProvider;
+            if (provider != null) provider.QueryService(ref service, ref ia2, out unused);
+            int budget = 220;
+            var panel = Scan(root, 0, ref budget);
+            volume = panel.Volume;
+            mute = panel.Mute;
+            timeline = panel.Timeline;
+            if (timeline != null && !panel.Ambiguous) like = panel.Like;
+            if (volume != null) retryAt = DateTime.UtcNow.AddSeconds(3);
         }
 
-        [ComImport, Guid("BFB7FF88-7239-4FC9-8FA2-07C950BE9C6D"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-        private interface IAudioSessionControl2
+        private sealed class Panel
         {
-            int GetState();
-            // These unused slots precede GetProcessId in the native vtable.
-            void GetDisplayName();
-            void SetDisplayName();
-            void GetIconPath();
-            void SetIconPath();
-            void GetGroupingParam();
-            void SetGroupingParam();
-            void RegisterAudioSessionNotification();
-            void UnregisterAudioSessionNotification();
-            void GetSessionIdentifier();
-            void GetSessionInstanceIdentifier();
-            uint GetProcessId();
+            internal IAccessible Volume, Mute, Like, Timeline;
+            internal bool Ambiguous;
+            internal int Distance;
         }
 
-        [ComImport, Guid("87CE5498-68D6-44E5-9215-6DA47EF883D8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-        private interface ISimpleAudioVolume
+        // Walk from the end (footer first). Keep the smallest subtree containing
+        // both sliders and the like button, never search the library for a like.
+        private static Panel Scan(IAccessible node, int depth, ref int budget)
         {
-            void SetMasterVolume(float level, ref Guid context);
-            float GetMasterVolume();
-            void SetMute([MarshalAs(UnmanagedType.Bool)] bool mute, ref Guid context);
-            [return: MarshalAs(UnmanagedType.Bool)]
-            bool GetMute();
+            var found = new Panel();
+            var roleValue = node.get_accRole(0);
+            if (!(roleValue is int)) return found;
+            int role = (int)roleValue;
+            if (role == Slider || role == Button)
+            {
+                var name = node.get_accName(0);
+                if (role == Slider)
+                {
+                    if (name == "Управление громкостью" || name == "Manage volume") found.Volume = node;
+                    else if (name == "Управление таймкодом" || name == "Manage time code") found.Timeline = node;
+                }
+                else if (IsLike(name)) found.Like = node;
+                else if (name == "Выключить звук" || name == "Включить звук" ||
+                    name == "Turn off sound" || name == "Turn on sound") found.Mute = node;
+                return found;
+            }
+            if (depth >= 25 || role == List || role == ListItem || role == Link) return found;
+            for (int i = node.accChildCount; i > 0 && --budget >= 0; i--)
+            {
+                var child = node.get_accChild(i) as IAccessible;
+                if (child == null) continue;
+                var part = Scan(child, depth + 1, ref budget);
+                if (part.Volume != null)
+                {
+                    if ((part.Timeline != null && part.Like != null) || part.Distance >= 5) return part;
+                    found.Volume = part.Volume;
+                    found.Distance = part.Distance + 1;
+                }
+                found.Mute = found.Mute ?? part.Mute;
+                found.Timeline = found.Timeline ?? part.Timeline;
+                found.Ambiguous |= part.Ambiguous || (found.Like != null && part.Like != null);
+                found.Like = found.Like ?? part.Like;
+            }
+            return found;
+        }
+
+        private static IAccessibleValue GetRange(IAccessible slider)
+        {
+            var service = typeof(IAccessible).GUID;
+            var iid = typeof(IAccessibleValue).GUID;
+            object value;
+            int hr = ((IServiceProvider)slider).QueryService(ref service, ref iid, out value);
+            if (hr != 0 || value == null) throw new COMException("Volume unavailable", hr);
+            return (IAccessibleValue)value;
+        }
+
+        [DllImport("oleacc.dll")]
+        private static extern int AccessibleObjectFromWindow(IntPtr window, uint id, ref Guid iid, out IAccessible root);
+
+        [ComImport, Guid("6D5140C1-7436-11CE-8034-00AA006009FA"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface IServiceProvider
+        {
+            [PreserveSig]
+            int QueryService(ref Guid service, ref Guid iid, [MarshalAs(UnmanagedType.IUnknown)] out object value);
+        }
+
+        [ComImport, Guid("35855B5B-C566-4FD0-A7B1-E65465600394"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface IAccessibleValue
+        {
+            [return: MarshalAs(UnmanagedType.Struct)] object CurrentValue();
+            void SetCurrentValue([MarshalAs(UnmanagedType.Struct)] object value);
+            [return: MarshalAs(UnmanagedType.Struct)] object MaximumValue();
+            [return: MarshalAs(UnmanagedType.Struct)] object MinimumValue();
         }
     }
 }

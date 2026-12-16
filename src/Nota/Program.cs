@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Threading;
 using Forms = System.Windows.Forms;
@@ -46,17 +47,26 @@ namespace Nota
         private readonly DispatcherTimer timer;
         private IntPtr sourceWindow;
         private bool wasMinimized, dismissed, manual, commandRunning, updatingMedia;
-        private DateTime findAt, volumeAt, clearFeedbackAt, seekAt, clearSeekAt, volumeWriteAt;
+        private DateTime findAt, controlsAt, clearFeedbackAt, seekAt, clearSeekAt, volumeWriteAt;
         private string feedback;
         private double? requestedSeek, previewSeek;
-        private float? requestedVolume;
+        private float? requestedVolume, confirmingVolume;
+        private bool? confirmingLike;
+        private DateTime volumeDeadline, likeDeadline;
+        private readonly DateTime initialArtworkDeadline = DateTime.UtcNow.AddMilliseconds(450);
         private AppVolume sound;
+        private readonly MusicControls controls = new MusicControls();
+        private bool updatingControls, muteRequested, refreshPanel;
+        private bool? liked, desiredLike;
+        private string currentTitle, currentArtist;
+        private float demoLevel = .7f;
         private readonly Stopwatch demoClock = Stopwatch.StartNew();
         private int demoIndex;
         private double demoPosition = 84;
         private bool demoPlaying = true;
 
         private static readonly string[] DemoTitles = { "Северное сияние", "До рассвета", "Медленные волны" };
+        private readonly bool[] demoLikes = new bool[DemoTitles.Length];
         private static readonly string[] DemoArtists = { "Полярный свет", "Тихий берег", "Северный ветер" };
         private static readonly int[] DemoDurations = { 222, 189, 249 };
 
@@ -73,7 +83,7 @@ namespace Nota
             timer.Tick += Tick;
             if (demo)
             {
-                sound = new AppVolume { Level = .7f };
+                sound = new AppVolume { Level = demoLevel };
                 Draw();
                 view.Show(IntPtr.Zero);
             }
@@ -111,13 +121,8 @@ namespace Nota
                 menu.Opening += (sender, args) => pin.Checked = settings.Topmost;
                 menu.Items.Add(pin);
                 var light = new Forms.ToolStripMenuItem("Светлая тема") { Checked = settings.LightTheme };
-                light.Click += (sender, args) =>
-                {
-                    light.Checked = settings.LightTheme = !settings.LightTheme;
-                    view.ApplyTheme(settings.LightTheme);
-                    Draw();
-                    settings.Save();
-                };
+                light.Click += (sender, args) => ToggleTheme();
+                menu.Opening += (sender, args) => light.Checked = settings.LightTheme;
                 menu.Items.Add(light);
                 var startupItem = new Forms.ToolStripMenuItem("Запускать при входе в Windows");
                 menu.Opening += (sender, args) => startupItem.Checked = Startup.IsEnabled();
@@ -162,25 +167,15 @@ namespace Nota
             {
                 UpdateWindow();
                 RefreshMedia();
+                UpdateControls();
             }
             if (!view.Window.IsVisible) return;
 
-            if (requestedVolume.HasValue && now >= volumeWriteAt)
-            {
-                var level = requestedVolume.Value;
-                requestedVolume = null;
-                ApplyVolume(level, false);
-            }
             if (requestedSeek.HasValue && now >= seekAt && !commandRunning)
             {
                 var position = requestedSeek.Value;
                 requestedSeek = null;
                 Command(MediaCommand.Seek, position);
-            }
-            if (!demo && !requestedVolume.HasValue && now >= volumeAt)
-            {
-                sound = AppVolume.Read();
-                volumeAt = now.AddSeconds(1);
             }
             Draw();
         }
@@ -192,7 +187,9 @@ namespace Nota
             try
             {
                 await playback.UpdateAsync();
-                if (!Exiting && view.Window.IsVisible) Draw();
+                if (Exiting) return;
+                if (view.Window.IsVisible) Draw();
+                else if (wasMinimized && playback.HasCover) UpdateWindow();
             }
             finally { updatingMedia = false; }
         }
@@ -201,7 +198,17 @@ namespace Nota
         {
             if (DateTime.UtcNow >= findAt || (sourceWindow != IntPtr.Zero && !WindowsSource.Exists(sourceWindow)))
             {
-                sourceWindow = WindowsSource.FindWindow();
+                var found = WindowsSource.FindWindow();
+                if (found != sourceWindow)
+                {
+                    sound = null;
+                    liked = desiredLike = null;
+                    requestedVolume = confirmingVolume = null;
+                    confirmingLike = null;
+                    muteRequested = false;
+                    controlsAt = DateTime.MinValue;
+                    sourceWindow = found;
+                }
                 findAt = DateTime.UtcNow.AddMilliseconds(800);
             }
             bool minimized = WindowsSource.IsMinimized(sourceWindow);
@@ -213,7 +220,16 @@ namespace Nota
             wasMinimized = minimized;
             if (manual || (settings.AutoShow && minimized && !dismissed))
             {
-                if (!view.Window.IsVisible) { Draw(); view.Show(sourceWindow); }
+                if (!view.Window.IsVisible)
+                {
+                    if (!manual && !playback.HasCover && DateTime.UtcNow < initialArtworkDeadline) return;
+                    refreshPanel = true;
+                    if (!requestedVolume.HasValue && !confirmingVolume.HasValue) sound = null;
+                    controlsAt = DateTime.MinValue;
+                    liked = null;
+                    Draw();
+                    view.Show(sourceWindow);
+                }
             }
             else if (view.Window.IsVisible) Hide();
         }
@@ -222,11 +238,6 @@ namespace Nota
         {
             view.Window.Hide();
             requestedSeek = previewSeek = null;
-            if (requestedVolume.HasValue)
-            {
-                ApplyVolume(requestedVolume.Value, false);
-                requestedVolume = null;
-            }
         }
 
         private static Color SurfaceColor(bool light)
@@ -277,7 +288,15 @@ namespace Nota
             }
         }
 
-        private void ShowDakir()
+        internal void ToggleTheme()
+        {
+            settings.LightTheme = !settings.LightTheme;
+            view.ApplyTheme(settings.LightTheme);
+            if (!demo) settings.Save();
+            Draw();
+        }
+
+        internal void ShowDakir()
         {
             using (var stream = typeof(Controller).Assembly.GetManifestResourceStream(settings.LightTheme ? "Nota.DakirLight.png" : "Nota.Dakir.png"))
             using (var logo = Image.FromStream(stream))
@@ -419,28 +438,129 @@ namespace Nota
 
         internal void RequestVolume(float level)
         {
+            if (sound == null) return;
+            level = (float)Math.Round(level, 2);
+            sound = new AppVolume { Level = level };
+            if (demo) return;
+            confirmingVolume = null;
+            // Throttle from the first move. Resetting the deadline on every
+            // pointer event would postpone all writes until the drag ended.
+            if (!requestedVolume.HasValue) volumeWriteAt = DateTime.UtcNow.AddMilliseconds(60);
             requestedVolume = level;
-            volumeWriteAt = DateTime.UtcNow.AddMilliseconds(100);
-            if (sound != null) sound = new AppVolume { Level = level, Muted = false };
+            muteRequested = false;
+        }
+
+        internal void FlushVolume()
+        {
+            if (demo || !requestedVolume.HasValue) return;
+            volumeWriteAt = DateTime.MinValue;
+            UpdateControls();
         }
 
         internal void ToggleMute()
         {
             if (sound == null) return;
-            ApplyVolume(requestedVolume, !sound.Muted);
-            requestedVolume = null;
+            if (demo)
+            {
+                if (!sound.Muted) demoLevel = sound.Level;
+                sound.Level = sound.Muted ? demoLevel : 0;
+            }
+            else
+            {
+                requestedVolume = confirmingVolume = null;
+                muteRequested = true;
+                UpdateControls();
+            }
             Draw();
         }
 
-        private void ApplyVolume(float? level, bool muted)
+        internal void ToggleFavorite()
         {
-            if (demo || AppVolume.Set(level, muted))
+            if (demo) demoLikes[demoIndex] = !demoLikes[demoIndex];
+            else if (liked.HasValue && !desiredLike.HasValue)
             {
-                sound = new AppVolume { Level = level ?? (sound == null ? 0 : sound.Level), Muted = muted };
-                return;
+                desiredLike = !liked.Value;
+                UpdateControls();
             }
-            sound = null;
-            SetFeedback("Аудиосеанс недоступен");
+            Draw();
+        }
+
+        private async void UpdateControls()
+        {
+            if (updatingControls || Exiting || sourceWindow == IntPtr.Zero) return;
+            var now = DateTime.UtcNow;
+            var level = requestedVolume;
+            var toggleMute = muteRequested;
+            var favorite = desiredLike;
+            bool write = level.HasValue || toggleMute || favorite.HasValue;
+            if (level.HasValue && now < volumeWriteAt) return;
+            if (!write && now < controlsAt) return;
+
+            // Prime the accessibility tree while Music is open. Some versions
+            // of Electron cannot initialize it for the first time when minimized.
+            var target = sourceWindow;
+            bool rescan = refreshPanel || favorite.HasValue;
+            refreshPanel = false;
+            var title = currentTitle;
+            var artist = currentArtist;
+            updatingControls = true;
+            requestedVolume = null;
+            muteRequested = false;
+            try
+            {
+                var state = await Task.Run(() => controls.UpdateAsync(target, level, toggleMute, favorite, rescan));
+                if (Exiting || target != sourceWindow) return;
+                now = DateTime.UtcNow;
+                // Minimized Electron windows can publish the old value for several
+                // ticks. Retain the preview briefly, then trust the actual control.
+                if (!requestedVolume.HasValue && !muteRequested)
+                {
+                    if (level.HasValue && state.VolumeSent)
+                    {
+                        confirmingVolume = level;
+                        volumeDeadline = now.AddSeconds(2);
+                    }
+                    if (confirmingVolume.HasValue)
+                    {
+                        if (state.Sound != null && Math.Abs(state.Sound.DisplayLevel - confirmingVolume.Value) < .005)
+                            confirmingVolume = null;
+                        else if (now >= volumeDeadline)
+                        {
+                            confirmingVolume = null;
+                            SetFeedback("Громкость не изменилась");
+                        }
+                    }
+                    if (!confirmingVolume.HasValue) sound = state.Sound;
+                }
+                if (title == currentTitle && artist == currentArtist)
+                {
+                    if (favorite.HasValue)
+                    {
+                        desiredLike = null;
+                        if (state.LikeSent)
+                        {
+                            confirmingLike = favorite;
+                            likeDeadline = now.AddSeconds(3);
+                            refreshPanel = true;
+                        }
+                        else if (favorite != state.Liked) SetFeedback("Отметка недоступна");
+                    }
+                    if (confirmingLike.HasValue && confirmingLike != state.Liked && now >= likeDeadline)
+                    {
+                        confirmingLike = null;
+                        SetFeedback("Отметка не изменилась");
+                    }
+                    if (confirmingLike == state.Liked) confirmingLike = null;
+                    liked = confirmingLike.HasValue ? null : state.Liked;
+                }
+                if ((level.HasValue || toggleMute) && !state.VolumeSent)
+                    SetFeedback("Громкость недоступна");
+                bool waiting = write || confirmingVolume.HasValue || confirmingLike.HasValue;
+                controlsAt = refreshPanel ? DateTime.MinValue :
+                    now.AddMilliseconds(waiting ? 160 : view.Window.IsVisible ? 450 : 3000);
+                if (view.Window.IsVisible) Draw();
+            }
+            finally { updatingControls = false; }
         }
 
         private void SetFeedback(string message)
@@ -466,7 +586,17 @@ namespace Nota
                 Position = DemoPosition(), Playing = demoPlaying, CanPlayPause = true, CanNext = true,
                 CanPrevious = true, CanSeek = true
             } : playback.Read();
-            view.Render(track, sound, demo, !demo && playback.Unavailable, settings.Topmost, feedback, previewSeek);
+            if (currentTitle != track.Title || currentArtist != track.Artist)
+            {
+                refreshPanel = true;
+                currentTitle = track.Title;
+                currentArtist = track.Artist;
+                liked = desiredLike = confirmingLike = null;
+                controlsAt = DateTime.MinValue;
+            }
+            var mark = demo ? demoLikes[demoIndex] : liked;
+            view.Render(track, sound, mark, demo, !demo && playback.Unavailable, settings.Topmost, feedback,
+                previewSeek, desiredLike.HasValue || confirmingLike.HasValue);
         }
 
         private void Exit()

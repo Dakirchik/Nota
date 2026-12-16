@@ -30,9 +30,13 @@ namespace Nota
         private bool disposed;
         private bool refreshing;
         private DateTime retryAt, metadataRetryAt, artworkRetryAt;
+        private int artworkMisses;
+        private DateTime? incompleteSince;
+        private string pendingTitle;
         private NowPlaying track = new NowPlaying();
 
         internal bool Unavailable { get; private set; }
+        internal bool HasCover { get { return track.Cover != null; } }
 
         internal async Task UpdateAsync()
         {
@@ -40,6 +44,7 @@ namespace Nota
             refreshing = true;
             try
             {
+                if (session == null && track.Title != null) AcceptMetadata(null, null, DateTime.UtcNow);
                 if (manager == null)
                 {
                     if (DateTime.UtcNow < retryAt) return;
@@ -63,20 +68,29 @@ namespace Nota
                     DateTime.UtcNow >= metadataRetryAt))
                 {
                     var media = await ToTask(target.TryGetMediaPropertiesAsync());
-                    if (target != session || disposed) return;
+                    if (target != session || disposed || Volatile.Read(ref mediaChanged) != 0) return;
                     var title = media == null ? null : media.Title;
                     var artist = media == null ? null : media.Artist;
                     if (String.IsNullOrWhiteSpace(artist) && media != null) artist = media.AlbumArtist;
+                    if (!AcceptMetadata(title, artist, DateTime.UtcNow)) return;
                     bool changed = title != track.Title || artist != track.Artist;
-                    track = new NowPlaying { Title = title, Artist = artist, Cover = changed ? null : track.Cover };
-                    metadataRetryAt = DateTime.UtcNow.AddSeconds(3);
-                    if (media != null && media.Thumbnail != null && track.Cover == null &&
-                        (changed || DateTime.UtcNow >= artworkRetryAt))
+                    var cover = changed ? null : track.Cover;
+                    if (changed) artworkMisses = 0;
+                    if (cover == null && (changed || DateTime.UtcNow >= artworkRetryAt))
                     {
-                        artworkRetryAt = DateTime.UtcNow.AddSeconds(10);
-                        var cover = await ReadCoverAsync(media.Thumbnail);
-                        if (target == session && !disposed) track.Cover = cover;
+                        var thumbnail = media == null ? null : media.Thumbnail;
+                        if (thumbnail != null) cover = await ReadCoverAsync(thumbnail);
+                        if (target != session || disposed || Volatile.Read(ref mediaChanged) != 0) return;
+                        // Metadata can arrive just before the artwork. Retry quickly
+                        // twice, then back off for streams without a thumbnail.
+                        if (cover == null)
+                            artworkRetryAt = DateTime.UtcNow.AddMilliseconds(++artworkMisses <= 2 ? 200 : 10000);
                     }
+                    // Publish one complete snapshot. Draw can run while the image
+                    // is decoding and must never see a partially updated track.
+                    track = new NowPlaying { Title = title, Artist = artist, Cover = cover };
+                    metadataRetryAt = DateTime.UtcNow.AddSeconds(3);
+                    if (cover == null && artworkRetryAt < metadataRetryAt) metadataRetryAt = artworkRetryAt;
                 }
             }
             catch (Exception ex)
@@ -158,12 +172,53 @@ namespace Nota
             }
         }
 
+        // A media session can briefly publish an empty or generic title between
+        // valid snapshots. Keep the entire last track, including its artwork.
+        private bool AcceptMetadata(string title, string artist, DateTime now)
+        {
+            bool empty = String.IsNullOrWhiteSpace(title);
+            bool noArtist = String.IsNullOrWhiteSpace(artist);
+            var text = empty ? null : title.Trim();
+            bool generic = String.Equals(text, "Название трека", StringComparison.OrdinalIgnoreCase) ||
+                String.Equals(text, "Track title", StringComparison.OrdinalIgnoreCase) ||
+                String.Equals(text, "Track name", StringComparison.OrdinalIgnoreCase) ||
+                (noArtist && (text == "Яндекс Музыка" || text == "Yandex Music"));
+            bool lostArtist = noArtist && title == track.Title && !String.IsNullOrWhiteSpace(track.Artist);
+            if (empty || generic || lostArtist)
+            {
+                // A genuine song can have the same name as a placeholder.
+                // Accept it if the title and artist persist beyond the grace period.
+                string candidate = empty || (generic && noArtist) ? null : text;
+                if (!incompleteSince.HasValue || pendingTitle != candidate)
+                {
+                    incompleteSince = now;
+                    pendingTitle = candidate;
+                }
+                if ((now - incompleteSince.Value).TotalMilliseconds < 1500)
+                {
+                    metadataRetryAt = now.AddMilliseconds(200);
+                    return false;
+                }
+                if (candidate == null)
+                {
+                    if (track.Title != null) track = new NowPlaying();
+                    metadataRetryAt = now.AddSeconds(1);
+                    return false;
+                }
+            }
+            incompleteSince = null;
+            pendingTitle = null;
+            return true;
+        }
+
         private void SelectSession(MediaSession selected)
         {
             if (session == selected) return;
             if (session != null) SetMediaListener(session, false);
             session = selected;
-            track = new NowPlaying();
+            // Do not clear the visible title while the replacement session loads.
+            if (selected == null && track.Title != null) AcceptMetadata(null, null, DateTime.UtcNow);
+            artworkMisses = 0;
             metadataRetryAt = artworkRetryAt = DateTime.MinValue;
             if (session != null) SetMediaListener(session, true);
         }
@@ -187,12 +242,12 @@ namespace Nota
         {
             try
             {
-                using (var stream = await ToTask(reference.OpenReadAsync()))
+                using (var stream = await ToTask(reference.OpenReadAsync()).ConfigureAwait(false))
                 {
                     if (stream.Size == 0 || stream.Size > 12 * 1024 * 1024) return null;
                     using (var reader = new DataReader(stream))
                     {
-                        var data = new byte[await ToTask(reader.LoadAsync((uint)stream.Size))];
+                        var data = new byte[await ToTask(reader.LoadAsync((uint)stream.Size)).ConfigureAwait(false)];
                         reader.ReadBytes(data);
                         using (var buffer = new MemoryStream(data))
                         {
