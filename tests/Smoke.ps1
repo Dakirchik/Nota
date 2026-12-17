@@ -19,6 +19,42 @@ function Invoke-NotaClick($name) {
     $window.UpdateLayout()
 }
 
+# A minimized Electron app can publish only an empty document.
+# No live player or account is touched by these synthetic trees.
+Add-Type -ReferencedAssemblies System.Windows.Forms,System.Drawing,Accessibility -TypeDefinition @'
+using System.Windows.Forms;
+public sealed class NotaTestNode : AccessibleObject
+{
+    readonly AccessibleRole role;
+    readonly string label;
+    readonly AccessibleObject[] children;
+    public NotaTestNode(AccessibleRole role, string label, params AccessibleObject[] children)
+    {
+        this.role = role;
+        this.label = label;
+        this.children = children;
+    }
+    public override AccessibleRole Role { get { return role; } }
+    public override string Name { get { return label; } }
+    public override int GetChildCount() { return children.Length; }
+    public override AccessibleObject GetChild(int index) { return children[index]; }
+}
+'@
+$controls = $assembly.GetType('Nota.MusicControls')
+$scan = $controls.GetMethod('Scan', [Reflection.BindingFlags]'Static,NonPublic')
+$emptyDoc = [NotaTestNode]::new('Document', '')
+$root = [NotaTestNode]::new('Pane', '', $emptyDoc)
+$panel = $scan.Invoke($null, @($root, 0, 220))
+Test-NotaCondition ([object]::ReferenceEquals((Read-NotaField $panel EmptyDocument), $emptyDoc)) 'Missing empty document'
+$timeSlider = [NotaTestNode]::new('Slider', 'Manage time code')
+$volumeSlider = [NotaTestNode]::new('Slider', 'Manage volume')
+$likeButton = [NotaTestNode]::new('PushButton', 'Like')
+$loadedDoc = [NotaTestNode]::new('Document', '', $timeSlider, $volumeSlider, $likeButton)
+$panel = $scan.Invoke($null, @($loadedDoc, 0, 220))
+Test-NotaCondition ($null -eq (Read-NotaField $panel EmptyDocument)) 'Loaded document treated as empty'
+Test-NotaCondition ([object]::ReferenceEquals((Read-NotaField $panel Volume), $volumeSlider)) 'Missing volume after load'
+Test-NotaCondition ([object]::ReferenceEquals((Read-NotaField $panel Like), $likeButton)) 'Missing favorite after load'
+
 $axis = [Activator]::CreateInstance($assembly.GetType('Nota.WindowsSource+SnapAxis'), $true)
 foreach ($pair in @(@(12,12), @(10,0), @(-20,0), @(-22,-22), @(788,788), @(795,800), @(820,800), @(822,822))) {
     $actual = Invoke-NotaMethod $axis Move @($pair[0], 0, 800, [double]1)
@@ -165,7 +201,7 @@ try {
     }
     Invoke-NotaClick Collapse
     Test-NotaCondition ($window.FindName('CompactFavorite').ToolTip -eq $empty) 'Favorite not cleared'
-    Write-Output 'Passed demo controls, title stability, pending hearts, artwork, layout, themes, volume, focus and snap checks.'
+    Write-Output 'Passed panel discovery, demo controls, title stability, pending hearts, artwork, layout, themes, volume, focus and snap checks.'
 }
 finally {
     $controller.Dispose()
