@@ -1,4 +1,7 @@
-﻿param([string]$Path = (Join-Path $PSScriptRoot '..\dist\Nota.exe'))
+﻿param(
+    [string]$Path = (Join-Path $PSScriptRoot '..\dist\Nota.exe'),
+    [switch]$CheckTray
+)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Xaml
 $assembly = [Reflection.Assembly]::LoadFrom((Resolve-Path -LiteralPath $Path).Path)
@@ -17,6 +20,20 @@ function Invoke-NotaClick($name) {
     Test-NotaCondition $control.IsEnabled "Disabled $name"
     $control.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
     $window.UpdateLayout()
+}
+
+# Only the Electron main window is eligible while hidden. A visible
+# Music window always takes priority over a hidden one.
+$sourceType = $assembly.GetType('Nota.WindowsSource')
+$classify = $sourceType.GetMethod('ClassifyWindow', [Reflection.BindingFlags]'Static,NonPublic')
+$tray = $classify.Invoke($null, @($false, $false, 'Chrome_WidgetWin_1'))
+$minimized = $classify.Invoke($null, @($true, $true, $null))
+$open = $classify.Invoke($null, @($true, $false, $null))
+Test-NotaCondition ($tray.ToString() -eq 'Tray') 'Missing tray player'
+Test-NotaCondition ($open -gt $minimized -and $minimized -gt $tray) 'Incorrect Music window priority'
+foreach ($helper in 'Electron_NotifyIconHostWindow','Chrome_WidgetWin_0','IME','') {
+    $kind = $classify.Invoke($null, @($false, $false, $helper))
+    Test-NotaCondition ($kind.ToString() -eq 'Unknown') "Hidden helper mistaken for player: $helper"
 }
 
 # A minimized Electron app can publish only an empty document.
@@ -55,6 +72,28 @@ Test-NotaCondition ($null -eq (Read-NotaField $panel EmptyDocument)) 'Loaded doc
 Test-NotaCondition ([object]::ReferenceEquals((Read-NotaField $panel Volume), $volumeSlider)) 'Missing volume after load'
 Test-NotaCondition ([object]::ReferenceEquals((Read-NotaField $panel Like), $likeButton)) 'Missing favorite after load'
 
+# Opt in only with a track loaded and Music already hidden in the tray.
+# Read the live panel without issuing any volume or favorite commands.
+if ($CheckTray) {
+    $static = [Reflection.BindingFlags]'Static,NonPublic'
+    $musicWindow = $sourceType.GetMethod('FindWindow', $static).Invoke($null, @())
+    Test-NotaCondition ($musicWindow -ne [IntPtr]::Zero) 'Tray player not found'
+    $visible = $sourceType.GetMethod('IsWindowVisible', $static)
+    Test-NotaCondition (!$visible.Invoke($null, @($musicWindow))) 'Hide Music in the tray before testing'
+    Test-NotaCondition ($sourceType.GetMethod('IsMinimizedOrHidden', $static).Invoke($null, @($musicWindow))) 'Tray player ignored'
+    $reader = [Activator]::CreateInstance($controls, $true)
+    for ($attempt = 0; $attempt -lt 10; $attempt++) {
+        $task = Invoke-NotaMethod $reader UpdateAsync @($musicWindow, $null, $false, $null, ($attempt -eq 0))
+        $snapshot = $task.GetAwaiter().GetResult()
+        $traySound = Read-NotaField $snapshot Sound
+        $trayLiked = Read-NotaField $snapshot Liked
+        if ($null -ne $traySound -and $null -ne $trayLiked) { break }
+        Start-Sleep -Milliseconds 500
+    }
+    Test-NotaCondition ($null -ne $traySound -and $null -ne $trayLiked) 'Tray controls unavailable'
+    Test-NotaCondition (!$visible.Invoke($null, @($musicWindow))) 'Reading controls revealed Music'
+}
+
 $axis = [Activator]::CreateInstance($assembly.GetType('Nota.WindowsSource+SnapAxis'), $true)
 foreach ($pair in @(@(12,12), @(10,0), @(-20,0), @(-22,-22), @(788,788), @(795,800), @(820,800), @(822,822))) {
     $actual = Invoke-NotaMethod $axis Move @($pair[0], 0, 800, [double]1)
@@ -85,6 +124,13 @@ try {
     $track = [Activator]::CreateInstance($assembly.GetType('Nota.NowPlaying'), $true)
     $track.GetType().GetField('Title', $flags).SetValue($track, 'Already liked')
     $sound = Read-NotaField $controller sound
+    if ($CheckTray) {
+        Invoke-NotaMethod $view Render @($track, $traySound, $trayLiked, $false, $false, $true, $null, $null, $false)
+        foreach ($name in 'CompactFavorite','Favorite','CompactVolumeButton','Mute','CompactVolume','Volume') {
+            Test-NotaCondition ($window.FindName($name).IsEnabled) "Tray control disabled: $name"
+        }
+        Write-Output 'Passed live tray panel and both sets of controls.'
+    }
     # Simulate incomplete Windows metadata interleaved with heart refreshes.
     $metadata = [Activator]::CreateInstance($assembly.GetType('Nota.Playback'), $true)
     $metadata.GetType().GetField('track',$flags).SetValue($metadata,$track)
@@ -201,7 +247,7 @@ try {
     }
     Invoke-NotaClick Collapse
     Test-NotaCondition ($window.FindName('CompactFavorite').ToolTip -eq $empty) 'Favorite not cleared'
-    Write-Output 'Passed panel discovery, demo controls, title stability, pending hearts, artwork, layout, themes, volume, focus and snap checks.'
+    Write-Output 'Passed tray detection, panel discovery, demo controls, title stability, pending hearts, artwork, layout, themes, volume, focus and snap checks.'
 }
 finally {
     $controller.Dispose()

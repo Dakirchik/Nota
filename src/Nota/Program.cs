@@ -46,7 +46,7 @@ namespace Nota
         private readonly Icon icon;
         private readonly DispatcherTimer timer;
         private IntPtr sourceWindow;
-        private bool wasMinimized, dismissed, manual, commandRunning, updatingMedia;
+        private bool wasInBackground, dismissed, manual, commandRunning, updatingMedia;
         private DateTime findAt, controlsAt, clearFeedbackAt, seekAt, clearSeekAt, volumeWriteAt;
         private string feedback;
         private double? requestedSeek, previewSeek;
@@ -189,7 +189,7 @@ namespace Nota
                 await playback.UpdateAsync();
                 if (Exiting) return;
                 if (view.Window.IsVisible) Draw();
-                else if (wasMinimized && playback.HasCover) UpdateWindow();
+                else if (wasInBackground && playback.HasCover) UpdateWindow();
             }
             finally { updatingMedia = false; }
         }
@@ -211,14 +211,14 @@ namespace Nota
                 }
                 findAt = DateTime.UtcNow.AddMilliseconds(800);
             }
-            bool minimized = WindowsSource.IsMinimized(sourceWindow);
-            if (!minimized)
+            bool inBackground = WindowsSource.IsMinimizedOrHidden(sourceWindow);
+            if (!inBackground)
             {
                 dismissed = false;
-                if (wasMinimized) manual = false;
+                if (wasInBackground) manual = false;
             }
-            wasMinimized = minimized;
-            if (manual || (settings.AutoShow && minimized && !dismissed))
+            wasInBackground = inBackground;
+            if (manual || (settings.AutoShow && inBackground && !dismissed))
             {
                 if (!view.Window.IsVisible)
                 {

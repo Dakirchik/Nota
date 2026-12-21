@@ -49,45 +49,58 @@ namespace Nota
             return String.Equals(value, expected, StringComparison.OrdinalIgnoreCase);
         }
 
+        private enum WindowKind { Unknown, Tray, Minimized, Open }
+
+        private static WindowKind ClassifyWindow(bool visible, bool iconic, string windowClass)
+        {
+            if (visible) return iconic ? WindowKind.Minimized : WindowKind.Open;
+            // Electron hides its main window in the tray. Its notification host
+            // and other invisible helper windows cannot supply player controls.
+            return windowClass == "Chrome_WidgetWin_1" ? WindowKind.Tray : WindowKind.Unknown;
+        }
+
         internal static IntPtr FindWindow()
         {
-            IntPtr minimized = IntPtr.Zero;
-            IntPtr open = IntPtr.Zero;
+            var best = WindowKind.Unknown;
+            var result = IntPtr.Zero;
+            var windowClass = new System.Text.StringBuilder(64);
             EnumWindows((window, ignored) =>
             {
-                if (!IsWindowVisible(window) || GetWindow(window, 4) != IntPtr.Zero ||
+                if (GetWindow(window, 4) != IntPtr.Zero ||
                     (GetWindowLong(window, -20) & 0x80) != 0 || GetWindowTextLength(window) == 0)
                     return true;
+
+                bool visible = IsWindowVisible(window);
+                if (!visible && GetClassName(window, windowClass, windowClass.Capacity) == 0) return true;
+                var kind = ClassifyWindow(visible, visible && IsIconic(window), visible ? null : windowClass.ToString());
+                if (kind <= best) return true;
 
                 uint pid;
                 GetWindowThreadProcessId(window, out pid);
                 if (!IsMusicProcess(pid)) return true;
 
-                if (IsIconic(window))
-                {
-                    if (minimized == IntPtr.Zero) minimized = window;
-                    return true;
-                }
-
-                open = window;
-                return false;
+                result = window;
+                best = kind;
+                return best != WindowKind.Open;
             }, IntPtr.Zero);
-            return open != IntPtr.Zero ? open : minimized;
+            return result;
         }
 
         internal static bool Exists(IntPtr window)
         {
-            return window != IntPtr.Zero && IsWindow(window) && IsWindowVisible(window);
+            return window != IntPtr.Zero && IsWindow(window);
         }
 
-        internal static bool IsMinimized(IntPtr window)
+        internal static bool IsMinimizedOrHidden(IntPtr window)
         {
-            return Exists(window) && IsIconic(window);
+            return Exists(window) && (!IsWindowVisible(window) || IsIconic(window));
         }
 
         internal static bool Restore(IntPtr window)
         {
-            if (!Exists(window)) return false;
+            // Let OpenSource activate the app via its registered ID for tray
+            // windows so Electron handles the transition back to visible.
+            if (!Exists(window) || !IsWindowVisible(window)) return false;
             if (IsIconic(window)) ShowWindowAsync(window, 9);
             SetForegroundWindow(window);
             return true;
@@ -230,6 +243,7 @@ namespace Nota
         [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr window);
         [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr window, uint command);
         [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] private static extern int GetWindowLong(IntPtr window, int index);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr window, System.Text.StringBuilder name, int capacity);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowTextLength(IntPtr window);
         [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
         [DllImport("user32.dll")] private static extern bool ShowWindowAsync(IntPtr window, int command);

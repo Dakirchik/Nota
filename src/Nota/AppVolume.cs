@@ -49,7 +49,7 @@ namespace Nota
                 if (volume == null && (rescan || DateTime.UtcNow >= retryAt))
                 {
                     var emptyDocument = FindPanel();
-                    if (emptyDocument != null && WindowsSource.IsMinimized(target) &&
+                    if (emptyDocument != null && WindowsSource.IsMinimizedOrHidden(target) &&
                         RequestDocumentUpdate(emptyDocument))
                     {
                         // Allow the renderer to publish the first tree, then read
@@ -60,10 +60,10 @@ namespace Nota
                 }
                 if (volume == null) return result;
 
-                // Re-enumerating a minimized Electron window can return the same
+                // Re-enumerating a minimized or hidden Electron window can return the same
                 // cached tree for minutes. A native hit test requests a renderer
                 // update without focusing the window or generating mouse input.
-                if (WindowsSource.IsMinimized(target) && RequestPanelUpdate(timeline ?? volume))
+                if (WindowsSource.IsMinimizedOrHidden(target) && RequestPanelUpdate(timeline ?? volume))
                     await Task.Delay(60).ConfigureAwait(false);
 
                 // A renderer update can replace the controls along with the track.
